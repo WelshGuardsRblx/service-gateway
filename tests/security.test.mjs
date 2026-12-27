@@ -210,6 +210,37 @@ test('discharged people are archived and can return with their training', async 
   await as(U.HQMan, 'review_account', { p_user: x, p_decision: 'approve' });
   assert.equal((await d.select(x, 'accounts'))[0].status, 'discharged');
 });
+test('permanent delete: system administrators only, archived people only, and no trace left', async () => {
+  const x = await register('Forgetme'), p = await as(U.boss, 'create_personnel', { p_roblox_id: idOf('Forgetme'), p_username: 'Forgetme', p_rank: R.Sergeant, p_unit: A });
+  await as(U.boss, 'review_account', { p_user: x, p_decision: 'approve' });
+  await as(U.boss, 'assign_role', { p_user: x, p_role: ROLE['Regimental Administrator'], p_unit: A });
+  const other = await as(U.boss, 'create_personnel', { p_roblox_id: 555123, p_username: 'Bystander', p_rank: R.Private, p_unit: A });
+  await as(x, 'add_service_note', { p_id: other, p_summary: 'Good work' });
+  const app = await as(x, 'submit_application', { p_type: 'amendment', p_statement: 'Forgetme private words' });
+  await as(x, 'comment_application', { p_id: app, p_body: 'Forgetme comment' });
+  const del = (u, extra = {}) => as(u, 'delete_person', { p_id: p, p_confirm: 'forgetme', p_reason: 'Asked us to', ...extra });
+  await denied(del(U.boss), /Discharge this person first/);
+  await denied(as(U.boss, 'delete_person', { p_user: x, p_confirm: 'Forgetme', p_reason: 'Asked us to' }), /from the archive/);
+  await as(U.boss, 'discharge', { p_id: p, p_date: null, p_reason: 'Left' });
+  for (const u of [U.HQMan, U.AlphaCO, U.AlphaPte, x]) await denied(del(u), /Only a system administrator/);
+  await denied(d.rpc('anon', null, 'delete_person', { p_id: p }), /permission denied/);
+  await denied(del(U.boss, { p_confirm: 'wrong' }), /exactly/); await denied(del(U.boss, { p_reason: '' }), /reason/);
+  const before = (await one('select count(*)::int n from audit_log')).n;
+  await del(U.boss);
+  assert.equal((await one('select count(*)::int n from audit_log')).n, before + 1);
+  const tables = (await d.db.query("select table_schema s, table_name t from information_schema.tables where table_type = 'BASE TABLE' and table_schema in ('public', 'auth')")).rows;
+  for (const { s, t } of tables) assert.equal((await one(`select count(*)::int n from ${s}.${t} z where z::text ilike '%forgetme%'`)).n, 0, t);
+  assert.equal((await one('select recorded_by_name n from service_events where personnel_id = $1 and summary = $2', [other, 'Good work'])).n, 'Deleted person');
+  const last = await one('select * from audit_log order by id desc limit 1'); assert.equal(last.actor_name, 'Boss'); assert.equal(last.new_data.reason, 'Asked us to');
+  await denied(d.db.query("update audit_log set subject = 'x'"), /cannot be changed/);
+  await denied(d.db.query('delete from audit_log'), /cannot be changed/);
+  await as(U.boss, 'add_service_note', { p_id: other, p_summary: 'Still logging' });
+  assert.equal((await one('select count(*)::int n from audit_log')).n, before + 2);
+  const y = await register('Junkaccount'); await denied(as(U.HQMan, 'delete_person', { p_user: y, p_confirm: 'Junkaccount', p_reason: 'Junk' }), /Only a system/);
+  await as(U.boss, 'delete_person', { p_user: y, p_confirm: 'Junkaccount', p_reason: 'Junk' });
+  assert.equal((await one("select count(*)::int n from auth.users where email like 'Junk%'")).n, 0);
+  await denied(as(U.boss, 'delete_person', { p_user: U.boss, p_confirm: 'Boss', p_reason: 'Oops' }), /Suspend|yourself/);
+});
 test('every change is logged, the log cannot be altered, and codes stay out of it', async () => {
   const l = await one("select * from audit_log where entity = 'personnel' and action = 'update' and actor_name = 'AlphaAdmin' limit 1");
   assert.ok(l.old_data.rank_id !== l.new_data.rank_id);

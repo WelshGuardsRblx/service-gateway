@@ -87,7 +87,9 @@ The database enforces the rules, not only the website:
 - Nobody except a system administrator can act on their own record, decide their own application or give themselves a role.
 - A transfer needs authority over both units.
 - Discharging someone removes their access roles.
-- Every change is logged. The site cannot edit or delete the log. Whoever owns the Supabase project still controls the database, so protect that login with two-factor authentication.
+- Every change is logged, and entries cannot be edited or removed from the site.
+- Only a system administrator can permanently delete someone. Their details are taken out of the log, but the entries stay. Copies may remain in Supabase backups until those expire.
+- Whoever owns the Supabase project still controls the database, so protect that login with two-factor authentication.
 
 ## Running it for real
 
