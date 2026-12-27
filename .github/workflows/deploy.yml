@@ -28,9 +28,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: supabase/setup-cli@v3
+        with: { version: 3.8.0 }
       - run: supabase link --project-ref "$PROJECT"
-      - run: supabase db push --yes
-      - run: supabase functions deploy roblox --project-ref "$PROJECT"
+      - run: supabase db push --remote --yes
+      - run: supabase functions deploy roblox --use-api --yes
 
   website:
     needs: database
