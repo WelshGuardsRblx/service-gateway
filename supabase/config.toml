@@ -1,0 +1,5 @@
+project_id = "service-gateway"
+
+[functions.roblox]
+# The function checks the signed-in user itself, which works with both old and new Supabase keys.
+verify_jwt = false

@@ -1,0 +1,7 @@
+node_modules
+dist
+.localdb
+.env*
+!.env.example
+supabase/.temp
+supabase/.branches

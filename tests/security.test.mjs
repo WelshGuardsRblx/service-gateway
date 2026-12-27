@@ -1,0 +1,172 @@
+// Runs the real migrations in a real Postgres engine and tries to break the rules.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { openDb } from '../local/db.mjs';
+import { handle } from '../supabase/functions/roblox/core.js';
+
+const d = await openDb();
+const one = async (sql, p) => (await d.db.query(sql, p)).rows[0];
+const bio = {};
+const fakeRoblox = async (url, init) => {
+  const j = (x) => new Response(JSON.stringify(x));
+  if (url.endsWith('/usernames/users')) { const n = JSON.parse(init.body).usernames[0]; return j({ data: n === 'Nobody' ? [] : [{ id: idOf(n), name: n, displayName: n }] }); }
+  if (url.includes('avatar-headshot')) return j({ data: [{ imageUrl: 'https://tr.rbxcdn.com/x.png' }] });
+  const id = Number(url.split('/').pop()); return j({ id, name: nameOf(id), displayName: nameOf(id), description: bio[id] || '' });
+};
+const names = []; const idOf = (n) => (names.includes(n) || names.push(n), 1000 + names.indexOf(n)); const nameOf = (id) => names[id - 1000];
+const svc = (n, a) => d.rpc('service_role', null, n, a);
+const rob = (uid, body) => handle(body, uid, svc, fakeRoblox);
+const as = (uid, name, args) => d.rpc('authenticated', uid, name, args);
+const newUser = async (n) => (await one('insert into auth.users (email) values ($1) returning id', [n + '@example.test'])).id;
+async function register(n) {
+  const uid = await newUser(n);
+  const { code } = await rob(uid, { action: 'begin', username: n, robloxId: idOf(n), message: 'hi' });
+  bio[idOf(n)] = `my bio ${code}`; await rob(uid, { action: 'verify' }); return uid;
+}
+const id = async (t, n) => (await one(`select id from ${t} where name = $1`, [n])).id;
+const pid = async (u) => (await one('select personnel_id p from accounts where user_id = $1', [u])).p;
+const denied = (p, re) => assert.rejects(p, re);
+
+const U = {};
+U.boss = await register('Boss');
+await d.db.query("select app.bootstrap_admin('boss')");
+const save = (t, data, i = null) => as(U.boss, 'save_item', { p_table: t, p_id: i, p_data: data });
+const HQ = await id('units', 'Headquarters');
+const A = await save('units', { name: 'Alpha Regiment', parent_id: HQ, kind: 'regiment' });
+const A1 = await save('units', { name: 'Alpha One', parent_id: A, kind: 'battalion' });
+const B = await save('units', { name: 'Bravo Regiment', parent_id: HQ, kind: 'regiment' });
+const R = Object.fromEntries((await d.db.query('select name, id from ranks')).rows.map((r) => [r.name, r.id]));
+const ROLE = Object.fromEntries((await d.db.query('select name, id from roles')).rows.map((r) => [r.name, r.id]));
+async function join(key, rank, unit) { U[key] = await register(key); await as(U.boss, 'review_account', { p_user: U[key], p_decision: 'approve', p_rank: R[rank], p_unit: unit }); }
+await join('AlphaPte', 'Private', A1); await join('AlphaAdmin', 'Sergeant', A); await join('BravoPte', 'Private', B); await join('AlphaCO', 'Lieutenant Colonel', A); await join('HQMan', 'Colonel', HQ); await join('AlphaMaj', 'Major', A1);
+await as(U.boss, 'assign_role', { p_user: U.AlphaAdmin, p_role: ROLE['Regimental Administrator'], p_unit: A });
+await as(U.boss, 'assign_role', { p_user: U.AlphaCO, p_role: ROLE['Regimental Command'], p_unit: A });
+await as(U.boss, 'assign_role', { p_user: U.HQMan, p_role: ROLE.Headquarters });
+
+test('ownership check: wrong ID, missing phrase and duplicates are refused', async () => {
+  const x = await newUser('faker');
+  await denied(rob(x, { action: 'begin', username: 'AlphaPte', robloxId: 5 }), /does not belong/);
+  await denied(rob(x, { action: 'begin', username: 'AlphaPte', robloxId: idOf('AlphaPte') }), /already registered/);
+  await rob(x, { action: 'begin', username: 'NewGuy', robloxId: idOf('NewGuy') });
+  await denied(rob(x, { action: 'verify' }), /not in your Roblox/);
+  await denied(as(U.boss, 'review_account', { p_user: x, p_decision: 'approve' }), /not yet proved/);
+  await denied(rob(x, { action: 'lookup', username: 'Nobody' }), /No active/);
+});
+test('new accounts see nothing until approved', async () => {
+  const p = await register('Pending');
+  for (const t of ['units', 'personnel', 'announcements', 'documents', 'audit_log', 'roles']) assert.equal((await d.select(p, t)).length, 0, t);
+  assert.equal((await d.select(p, 'accounts')).length, 1);
+  assert.equal((await as(p, 'directory', {})).total, 0);
+  await denied(as(p, 'submit_application', { p_type: 'enlistment', p_statement: 'Let me in please', p_target: A }), /permission/);
+  await as(U.HQMan, 'review_account', { p_user: p, p_decision: 'request_info', p_message: 'Who referred you?' });
+  await as(p, 'reply_registration', { p_message: 'A friend' });
+  assert.equal((await d.select(p, 'accounts'))[0].status, 'pending');
+  await as(U.HQMan, 'review_account', { p_user: p, p_decision: 'approve' });
+  const a = await as(p, 'submit_application', { p_type: 'enlistment', p_statement: 'I would like to join', p_target: A1 });
+  await as(U.AlphaAdmin, 'decide_application', { p_id: a, p_decision: 'approve' });
+  assert.equal((await d.select(p, 'personnel_view'))[0].rank_name, 'Private');
+});
+test('members see only their own record and cannot write to tables', async () => {
+  assert.equal((await d.select(U.AlphaPte, 'personnel')).length, 1);
+  assert.equal((await d.select(U.AlphaPte, 'accounts')).length, 1);
+  assert.equal((await d.select(U.AlphaPte, 'audit_log')).length, 0);
+  for (const sql of ['update personnel set rank_id = 5', 'delete from audit_log', "insert into role_assignments (user_id, role_id) select user_id, 1 from accounts limit 1", "update accounts set status = 'approved'", 'truncate audit_log'])
+    await denied(d.as('authenticated', U.AlphaPte, (tx) => tx.query(sql)), /permission denied/);
+  for (const [f, a] of [['change_rank', { p_id: await pid(U.AlphaPte), p_rank: R.General }], ['discharge', { p_id: await pid(U.BravoPte), p_date: null, p_reason: 'because' }], ['save_item', { p_table: 'units', p_id: null, p_data: { name: 'Mine' } }], ['assign_role', { p_user: U.AlphaPte, p_role: ROLE.NCO }], ['review_account', { p_user: U.BravoPte, p_decision: 'suspend', p_message: 'haha' }], ['save_role', { p_id: null, p_name: 'xx', p_description: '', p_level: 5, p_max_grade: null, p_permissions: [] }]])
+    await denied(as(U.AlphaPte, f, a), /permission|cannot|only/i);
+});
+test('server-only and internal functions cannot be called by browsers', async () => {
+  for (const role of ['anon', 'authenticated']) {
+    await denied(d.rpc(role, U.AlphaPte, 'svc_mark_verified', { p_user: U.AlphaPte, p_roblox_id: 1, p_code: 'x' }), /permission denied/);
+    await denied(d.as(role, U.AlphaPte, (tx) => tx.query("select app.bootstrap_admin('AlphaPte')")), /permission denied/);
+    await denied(d.as(role, U.AlphaPte, (tx) => tx.query("select app.event(1,'note',null,'x')")), /permission denied/);
+  }
+  await denied(d.rpc('anon', null, 'me', {}), /permission denied/);
+  await denied(d.as('anon', null, (tx) => tx.query('select * from units')), /permission denied/);
+});
+test('regimental staff are confined to their regiment and rank limit', async () => {
+  const seen = (await d.select(U.AlphaAdmin, 'personnel_view')).map((p) => p.unit_name);
+  assert.ok(seen.includes('Alpha One') && !seen.includes('Bravo Regiment') && !seen.includes('Headquarters'));
+  await denied(as(U.AlphaAdmin, 'change_rank', { p_id: await pid(U.BravoPte), p_rank: R.Corporal }), /not found/);
+  await as(U.AlphaAdmin, 'change_rank', { p_id: await pid(U.AlphaPte), p_rank: R['Lance Corporal'] });
+  await denied(as(U.AlphaAdmin, 'change_rank', { p_id: await pid(U.AlphaPte), p_rank: R.Captain }), /cannot award/);
+  await denied(as(U.AlphaAdmin, 'change_rank', { p_id: await pid(U.AlphaMaj), p_rank: R.Private }), /not found/);
+  await denied(as(U.AlphaAdmin, 'change_posting', { p_id: await pid(U.AlphaPte), p_unit: B }), /receiving unit/);
+  await denied(as(U.AlphaCO, 'save_item', { p_table: 'announcements', p_id: null, p_data: { title: 'Hi all', body: 'x', unit_id: B } }), /units you manage/);
+  await as(U.AlphaCO, 'save_item', { p_table: 'announcements', p_id: null, p_data: { title: 'Alpha only', body: 'x', unit_id: A } });
+  assert.equal((await d.select(U.AlphaPte, 'announcements')).length, 1);
+  assert.equal((await d.select(U.BravoPte, 'announcements')).length, 0);
+  const log = await d.select(U.AlphaCO, 'audit_log');
+  assert.ok(log.length > 0 && log.every((l) => [A, A1].includes(l.unit_id)));
+});
+test('nobody can raise their own access', async () => {
+  await denied(as(U.AlphaAdmin, 'change_rank', { p_id: await pid(U.AlphaAdmin), p_rank: R['Staff Sergeant'] }), /own record/);
+  await denied(as(U.AlphaCO, 'assign_role', { p_user: U.AlphaCO, p_role: ROLE['Regimental Administrator'], p_unit: A }), /below your own/);
+  await denied(as(U.AlphaCO, 'assign_role', { p_user: U.AlphaPte, p_role: ROLE['Regimental Command'], p_unit: A }), /below your own/);
+  await denied(as(U.AlphaCO, 'assign_role', { p_user: U.AlphaPte, p_role: ROLE.NCO }), /below your own/);
+  await denied(as(U.AlphaCO, 'assign_role', { p_user: U.BravoPte, p_role: ROLE.NCO, p_unit: A }), /below your own/);
+  await denied(as(U.HQMan, 'assign_role', { p_user: U.AlphaPte, p_role: ROLE['System Administrator'] }), /below your own/);
+  await denied(as(U.HQMan, 'save_item', { p_table: 'settings', p_id: 1, p_data: { site_name: 'Hacked' } }), /permission/);
+  await denied(as(U.HQMan, 'review_account', { p_user: U.boss, p_decision: 'suspend', p_message: 'coup' }), /at or above/);
+  await as(U.AlphaCO, 'assign_role', { p_user: U.AlphaPte, p_role: ROLE.NCO, p_unit: A1 });
+  const ra = await one('select id from role_assignments where user_id = $1', [U.boss]);
+  await denied(as(U.boss, 'unassign_role', { p_id: ra.id }), /must remain/);
+});
+test('documents honour rank, appointment and role restrictions', async () => {
+  await save('documents', { title: 'Open doc', category: 'policy', body: 'x' });
+  await save('documents', { title: 'Officers', category: 'policy', body: 'x', min_grade: 8 });
+  await save('documents', { title: 'HQ role', category: 'policy', body: 'x', role_id: ROLE.Headquarters });
+  await save('documents', { title: 'Bravo', category: 'policy', body: 'x', unit_id: B });
+  const t = async (u) => (await d.select(u, 'documents', { order: 'id' })).map((x) => x.title);
+  assert.deepEqual(await t(U.AlphaPte), ['Open doc']);
+  assert.deepEqual(await t(U.AlphaMaj), ['Open doc', 'Officers']);
+  assert.deepEqual(await t(U.BravoPte), ['Open doc', 'Bravo']);
+  await denied(save('documents', { title: 'Bad link', category: 'policy', url: 'javascript:alert(1)' }), /check/);
+});
+test('applications: scope, own-decision ban, side effects and progression', async () => {
+  const c = await save('courses', { code: 'BT', name: 'Basic Training' });
+  await save('rank_requirements', { rank_id: R.Corporal, kind: 'course', course_id: c });
+  const mine = await pid(U.AlphaPte);
+  let pr = await as(U.AlphaPte, 'progression', { p_id: mine });
+  assert.equal(pr.next.name, 'Corporal'); assert.equal(pr.requirements[0].met, false);
+  await as(U.AlphaAdmin, 'award_training', { p_id: mine, p_course: c });
+  pr = await as(U.AlphaPte, 'progression', { p_id: mine }); assert.equal(pr.requirements[0].met, true);
+  const a = await as(U.AlphaPte, 'submit_application', { p_type: 'promotion', p_statement: 'I am ready for it', p_target: R.Corporal });
+  await denied(as(U.AlphaPte, 'decide_application', { p_id: a, p_decision: 'approve' }), /permission/);
+  await denied(as(U.BravoPte, 'comment_application', { p_id: a, p_body: 'nope' }), /permission/);
+  await as(U.AlphaAdmin, 'decide_application', { p_id: a, p_decision: 'request_info', p_note: 'More detail?' });
+  await as(U.AlphaPte, 'comment_application', { p_id: a, p_body: 'Here you go' });
+  await as(U.AlphaAdmin, 'decide_application', { p_id: a, p_decision: 'approve' });
+  assert.equal((await d.select(U.AlphaPte, 'personnel_view', { eq: { id: mine } }))[0].rank_name, 'Corporal');
+  const own = await as(U.AlphaAdmin, 'submit_application', { p_type: 'promotion', p_statement: 'Promote me please', p_target: R['Staff Sergeant'] });
+  await denied(as(U.AlphaAdmin, 'decide_application', { p_id: own, p_decision: 'approve' }), /own application/);
+  const tr = await as(U.AlphaPte, 'submit_application', { p_type: 'transfer', p_statement: 'Move me to Bravo', p_target: B });
+  await denied(as(U.AlphaAdmin, 'decide_application', { p_id: tr, p_decision: 'approve' }), /receiving unit/);
+  await as(U.HQMan, 'decide_application', { p_id: tr, p_decision: 'approve' });
+  assert.equal((await d.select(U.AlphaPte, 'personnel_view', { eq: { id: mine } }))[0].unit_name, 'Bravo Regiment');
+});
+test('discharge strips access roles; suspension closes the door', async () => {
+  await as(U.HQMan, 'assign_role', { p_user: U.BravoPte, p_role: ROLE.NCO, p_unit: B });
+  await as(U.HQMan, 'discharge', { p_id: await pid(U.BravoPte), p_date: null, p_reason: 'End of service' });
+  assert.deepEqual((await as(U.BravoPte, 'me', {})).permissions, {});
+  await as(U.HQMan, 'reinstate', { p_id: await pid(U.BravoPte) });
+  await as(U.HQMan, 'review_account', { p_user: U.BravoPte, p_decision: 'suspend', p_message: 'Conduct' });
+  assert.equal((await d.select(U.BravoPte, 'personnel')).length, 0);
+  assert.equal((await d.select(U.BravoPte, 'units')).length, 0);
+});
+test('every change is logged, the log cannot be altered, and codes stay out of it', async () => {
+  const l = await one("select * from audit_log where entity = 'personnel' and action = 'update' and actor_name = 'AlphaAdmin' limit 1");
+  assert.ok(l.old_data.rank_id !== l.new_data.rank_id);
+  await denied(d.db.query('delete from audit_log'), /cannot be changed/);
+  assert.equal((await one("select count(*)::int c from audit_log where new_data ? 'verify_code'")).c, 0);
+});
+test('units cannot form a loop and items in use cannot be deleted', async () => {
+  await denied(save('units', { parent_id: A1 }, A), /beneath itself/);
+  await denied(as(U.boss, 'delete_item', { p_table: 'units', p_id: A }), /still in use/);
+  await denied(save('personnel', { rank_id: 1 }, 1), /Unknown item/);
+});
+test('search stays quick with 5,000 personnel', async () => {
+  await d.db.exec(`insert into personnel (service_number, roblox_id, roblox_username, rank_id, unit_id) select 'T'||g, 900000+g, 'Load_'||g, 1, ${A1} from generate_series(1,5000) g`);
+  const t = performance.now(); const r = await as(U.AlphaAdmin, 'search_personnel', { p_q: 'load_49' }); const ms = performance.now() - t;
+  assert.equal(r.total, 111); assert.ok(ms < 1500, `${ms}ms`); console.log(`   search over 5,000 records: ${Math.round(ms)}ms`);
+});

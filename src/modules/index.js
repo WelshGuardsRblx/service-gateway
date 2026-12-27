@@ -1,0 +1,34 @@
+// Every part of the system is listed here. To add a feature, write a page and add one entry.
+// key: also used for favourites. area: sidebar heading. show(app): who sees it. launcher: tile colour.
+import { Award, BookOpen, Building2, ClipboardCheck, ClipboardList, Gauge, Home as HomeIcon, IdCard, Link2, Megaphone, Network, Newspaper, ScrollText, Settings as Cog, ShieldCheck, TrendingUp, UserCheck, Users, ContactRound } from 'lucide-react';
+import Home from './Home.jsx';
+import { MyCareer, MyRecord, MyTraining } from './Record.jsx';
+import { MyApplications, ReviewApplications, ApplicationPage } from './Applications.jsx';
+import { Chain, Directory, Links, Notices, PublicationPage, Publications } from './Modnet.jsx';
+import { Accounts, AdminHome, PersonnelList, PersonnelPage } from './Admin.jsx';
+import { Audit, Content, Roles, Settings, Structure } from './System.jsx';
+
+export const AREAS = ['My service', 'MODNET', 'Administration'];
+const S = 'My service', M = 'MODNET', A = 'Administration';
+const any = (...ks) => (app) => ks.some((k) => app.can(k)), all = (...ks) => (app) => ks.some((k) => app.canAll(k));
+export const modules = [
+  { key: 'home', name: 'Home', path: '/', area: S, icon: HomeIcon, page: Home },
+  { key: 'my-record', name: 'My Record', path: '/record', area: S, icon: IdCard, page: MyRecord, launcher: 'navy' },
+  { key: 'my-career', name: 'My Career', path: '/career', area: S, icon: TrendingUp, page: MyCareer, launcher: 'green' },
+  { key: 'my-training', name: 'My Training', path: '/training', area: S, icon: Award, page: MyTraining, launcher: 'charcoal' },
+  { key: 'my-applications', name: 'My Applications', path: '/applications', area: S, icon: ClipboardList, page: MyApplications, launcher: 'steel', extra: [{ path: '/applications/:id', page: ApplicationPage }] },
+  { key: 'notices', name: 'Notices', path: '/modnet/notices', area: M, icon: Megaphone, page: Notices, launcher: 'green' },
+  { key: 'directory', name: 'Directory', path: '/modnet/directory', area: M, icon: ContactRound, page: Directory, launcher: 'navy' },
+  { key: 'chain', name: 'Chain of Command', path: '/modnet/chain', area: M, icon: Network, page: Chain, launcher: 'steel' },
+  { key: 'publications', name: 'Publications', path: '/modnet/publications', area: M, icon: BookOpen, page: Publications, launcher: 'charcoal', extra: [{ path: '/modnet/publications/:id', page: PublicationPage }] },
+  { key: 'links', name: 'Links', path: '/modnet/links', area: M, icon: Link2, page: Links, launcher: 'navy' },
+  { key: 'admin', name: 'Overview', tile: 'Admin Panel', path: '/admin', area: A, icon: Gauge, page: AdminHome, launcher: 'charcoal', show: any('personnel.view', 'accounts.review', 'applications.review') },
+  { key: 'personnel', name: 'Personnel', path: '/admin/personnel', area: A, icon: Users, page: PersonnelList, launcher: 'navy', show: any('personnel.view'), extra: [{ path: '/admin/personnel/:id', page: PersonnelPage }] },
+  { key: 'review', name: 'Applications', tile: 'Review Applications', path: '/admin/applications', area: A, icon: ClipboardCheck, page: ReviewApplications, launcher: 'green', show: any('applications.review') },
+  { key: 'accounts', name: 'Accounts and access', path: '/admin/accounts', area: A, icon: UserCheck, page: Accounts, launcher: 'steel', show: any('accounts.review', 'roles.assign') },
+  { key: 'structure', name: 'Structure', path: '/admin/structure', area: A, icon: Building2, page: Structure, launcher: 'charcoal', show: all('structure.manage') },
+  { key: 'content', name: 'MODNET content', path: '/admin/content', area: A, icon: Newspaper, page: Content, launcher: 'steel', show: any('content.manage') },
+  { key: 'roles', name: 'Roles', path: '/admin/roles', area: A, icon: ShieldCheck, page: Roles, launcher: 'green', show: (a) => a.sys },
+  { key: 'audit', name: 'Audit log', path: '/admin/audit', area: A, icon: ScrollText, page: Audit, launcher: 'charcoal', show: any('audit.view') },
+  { key: 'settings', name: 'Settings', path: '/admin/settings', area: A, icon: Cog, page: Settings, launcher: 'navy', show: (a) => a.sys },
+];

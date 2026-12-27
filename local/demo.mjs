@@ -1,0 +1,50 @@
+// Invented people and units so a local copy has something to look at. Never runs on the live site.
+export async function seedDemo(d, hash) {
+  const q = async (s, p) => (await d.db.query(s, p)).rows;
+  const user = async (email, name, rid, verified = true) => {
+    const [{ id }] = await q('insert into auth.users (email, password_hash) values ($1, $2) returning id', [email, hash('demo-password')]);
+    await d.rpc('service_role', null, 'svc_begin_registration', { p_user: id, p_roblox_id: rid, p_username: name, p_display: name, p_avatar: '', p_code: 'demo', p_message: 'Joining with friends from the training server.' });
+    if (verified) await d.rpc('service_role', null, 'svc_mark_verified', { p_user: id, p_roblox_id: rid, p_code: 'demo' });
+    return id;
+  };
+  const admin = await user('admin@demo.test', 'Demo_Admin', 900001);
+  await q("select app.bootstrap_admin('Demo_Admin')");
+  const as = (u, n, a) => d.rpc('authenticated', u, n, a);
+  const save = (t, data) => as(admin, 'save_item', { p_table: t, p_id: null, p_data: data });
+  const R = Object.fromEntries((await q('select name, id from ranks')).map((r) => [r.name, r.id]));
+  const RO = Object.fromEntries((await q('select name, id from roles')).map((r) => [r.name, r.id]));
+  const AP = Object.fromEntries((await q('select name, id from appointments')).map((r) => [r.name, r.id]));
+  const [{ id: hq }] = await q('select id from units');
+  const kr = await save('units', { name: "1st Demonstration Regiment", short_name: '1 DEMO', kind: 'regiment', parent_id: hq, sort: 1 });
+  const a = await save('units', { name: 'A Company', short_name: 'A Coy', kind: 'company', parent_id: kr, sort: 1 });
+  const b = await save('units', { name: 'B Company', short_name: 'B Coy', kind: 'company', parent_id: kr, sort: 2 });
+  const lg = await save('units', { name: '2nd Logistic Regiment', short_name: '2 LOG', kind: 'regiment', parent_id: hq, sort: 2 });
+  const tr = await save('units', { name: 'Training Wing', short_name: 'TRG', kind: 'department', parent_id: hq, sort: 3 });
+  const c = {}; for (const [code, name, kind, days] of [['BTC', 'Basic Training Course', 'course'], ['LCC', 'Junior Leadership Course', 'course'], ['MED1', 'Battlefield First Aid', 'qualification', 180], ['DRV', 'Vehicle Operator', 'qualification']]) c[code] = await save('courses', { code, name, kind, valid_days: days ?? null, description: 'Run monthly on the training server.' });
+  await save('rank_requirements', { rank_id: R['Lance Corporal'], kind: 'course', course_id: c.BTC }); await save('rank_requirements', { rank_id: R['Lance Corporal'], kind: 'days_in_service', days: 30 });
+  await save('rank_requirements', { rank_id: R.Corporal, kind: 'course', course_id: c.LCC }); await save('rank_requirements', { rank_id: R.Corporal, kind: 'course', course_id: c.MED1 }); await save('rank_requirements', { rank_id: R.Corporal, kind: 'days_in_rank', days: 60 });
+  const ago = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+  const mk = (rid, name, rank, unit, days, appt) => as(admin, 'create_personnel', { p_roblox_id: rid, p_username: name, p_rank: R[rank], p_unit: unit, p_appointment: appt ? AP[appt] : null, p_enlisted: ago(days) });
+  await mk(900001, 'Demo_Admin', 'Colonel', hq, 600, 'Commanding Officer');
+  const adjP = await mk(900002, 'Demo_Adjutant', 'Captain', kr, 420, 'Adjutant');
+  const memP = await mk(900003, 'Demo_Member', 'Private', a, 200, 'Rifleman');
+  const co = await mk(900010, 'Oakfield_J', 'Lieutenant Colonel', kr, 700, 'Commanding Officer');
+  const oc = await mk(900011, 'Harrow_Lane', 'Major', a, 510, 'Officer Commanding');
+  const people = [['Marsh_Kestrel', 'Sergeant', a, 330, 'Platoon Sergeant'], ['Tamar_West', 'Corporal', a, 260, 'Section Commander'], ['Quarry_Finn', 'Private', a, 24], ['Bramble_K', 'Private', b, 75], ['Pennine_Ash', 'Staff Sergeant', b, 400], ['Lowland_Rey', 'Corporal', lg, 190], ['Stour_Vale', 'Major', lg, 480, 'Officer Commanding'], ['Instructor_Wren', 'Warrant Officer Class 2', tr, 560, 'Instructor']];
+  let n = 900020; for (const [nm, r, u, dd, ap] of people) await mk(n++, nm, r, u, dd, ap);
+  await as(admin, 'save_item', { p_table: 'units', p_id: kr, p_data: { commander_id: co } }); await as(admin, 'save_item', { p_table: 'units', p_id: a, p_data: { commander_id: oc } });
+  await as(admin, 'award_training', { p_id: memP, p_course: c.BTC, p_date: ago(170) });
+  await as(admin, 'change_rank', { p_id: memP, p_rank: R['Lance Corporal'], p_date: ago(90), p_note: 'Consistent attendance.' });
+  await as(admin, 'award_training', { p_id: memP, p_course: c.MED1, p_date: ago(40) });
+  const adj = await user('adjutant@demo.test', 'Demo_Adjutant', 900002), mem = await user('member@demo.test', 'Demo_Member', 900003);
+  for (const u of [adj, mem]) await as(admin, 'review_account', { p_user: u, p_decision: 'approve' });
+  await as(admin, 'assign_role', { p_user: adj, p_role: RO['Regimental Administrator'], p_unit: kr });
+  await user('recruit@demo.test', 'Demo_Recruit', 900004);
+  await as(mem, 'submit_application', { p_type: 'course', p_target: c.LCC, p_statement: 'I have been a lance corporal for three months and would like to lead a section.' });
+  await save('announcements', { title: 'Regimental training night', body: 'All ranks parade on the training server on Friday at 19:00. Section commanders are to send their numbers to the adjutant by Thursday evening.', priority: 'important' });
+  await save('announcements', { title: 'New application process', body: 'Promotion, transfer and course requests now go through My Applications. Requests sent by message will not be processed.' });
+  await save('documents', { title: 'Standards of conduct', reference: 'POL-001', category: 'policy', body: '1. Treat every member with respect, in game and in chat.\n\n2. Follow lawful instructions from the chain of command.\n\n3. Never share personal information about yourself or anyone else.\n\n4. Report concerns to your adjutant.' });
+  await save('documents', { title: 'Officer handbook', reference: 'PUB-010', category: 'publication', body: 'Guidance for commissioned officers on running parades, writing orders and handling applications.', min_grade: 8 });
+  await save('documents', { title: 'Section attack drills', reference: 'TRG-004', category: 'training', body: 'Preparation\nReaction to effective enemy fire\nLocating the enemy\nWinning the firefight\nThe assault\nReorganisation' });
+  await save('links', { title: 'Roblox', url: 'https://www.roblox.com', description: 'Open Roblox to join the training server.' });
+}
