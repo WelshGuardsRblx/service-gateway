@@ -55,6 +55,9 @@ export const auth = {
     if (LOCAL) setToken((await local('signin', { email, password })).token);
     else { const { error } = await sb.auth.signInWithPassword({ email, password }); if (error) fail(error); }
   },
+  hasDiscord: !LOCAL,
+  /** Leaves the site for Discord, which sends the person back signed in. */
+  async signInDiscord() { const { error } = await sb.auth.signInWithOAuth({ provider: 'discord', options: { redirectTo: redirectTo() } }); if (error) fail(error); },
   /** Returns true if the person must confirm their email before signing in. */
   async signUp(email, password) {
     if (LOCAL) { setToken((await local('signup', { email, password })).token); return false; }
