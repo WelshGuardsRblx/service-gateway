@@ -1,11 +1,11 @@
 // Every part of the system is listed here. To add a feature, write a page and add one entry.
 // key: also used for favourites. area: sidebar heading. show(app): who sees it. launcher: tile colour.
-import { Award, BookOpen, Building2, ClipboardCheck, ClipboardList, Gauge, Home as HomeIcon, IdCard, Link2, Megaphone, Network, Newspaper, ScrollText, Settings as Cog, ShieldCheck, TrendingUp, UserCheck, Users, ContactRound } from 'lucide-react';
+import { Archive as Box, Award, BookOpen, Building2, ClipboardCheck, ClipboardList, Gauge, Home as HomeIcon, IdCard, Link2, Megaphone, Network, Newspaper, ScrollText, Settings as Cog, ShieldCheck, TrendingUp, UserCheck, Users, ContactRound } from 'lucide-react';
 import Home from './Home.jsx';
 import { MyCareer, MyRecord, MyTraining } from './Record.jsx';
 import { MyApplications, ReviewApplications, ApplicationPage } from './Applications.jsx';
 import { Chain, Directory, Links, Notices, PublicationPage, Publications } from './Modnet.jsx';
-import { Accounts, AdminHome, PersonnelList, PersonnelPage } from './Admin.jsx';
+import { Accounts, AdminHome, ArchiveList, PersonnelList, PersonnelPage } from './Admin.jsx';
 import { Audit, Content, Roles, Settings, Structure } from './System.jsx';
 
 export const AREAS = ['My service', 'MODNET', 'Administration'];
@@ -24,6 +24,7 @@ export const modules = [
   { key: 'links', name: 'Links', path: '/modnet/links', area: M, icon: Link2, page: Links, launcher: 'navy' },
   { key: 'admin', name: 'Overview', tile: 'Admin Panel', path: '/admin', area: A, icon: Gauge, page: AdminHome, launcher: 'charcoal', show: any('personnel.view', 'accounts.review', 'applications.review') },
   { key: 'personnel', name: 'Personnel', path: '/admin/personnel', area: A, icon: Users, page: PersonnelList, launcher: 'navy', show: any('personnel.view'), extra: [{ path: '/admin/personnel/:id', page: PersonnelPage }] },
+  { key: 'archive', name: 'Archive', path: '/admin/archive', area: A, icon: Box, page: ArchiveList, launcher: 'steel', show: any('personnel.view') },
   { key: 'review', name: 'Applications', tile: 'Review Applications', path: '/admin/applications', area: A, icon: ClipboardCheck, page: ReviewApplications, launcher: 'green', show: any('applications.review') },
   { key: 'accounts', name: 'Accounts and access', path: '/admin/accounts', area: A, icon: UserCheck, page: Accounts, launcher: 'steel', show: any('accounts.review', 'roles.assign') },
   { key: 'structure', name: 'Structure', path: '/admin/structure', area: A, icon: Building2, page: Structure, launcher: 'charcoal', show: all('structure.manage') },

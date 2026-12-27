@@ -177,6 +177,39 @@ test('discharge strips access roles; suspension closes the door', async () => {
   assert.equal((await d.select(U.BravoPte, 'personnel')).length, 0);
   assert.equal((await d.select(U.BravoPte, 'units')).length, 0);
 });
+test('discharged people are archived and can return with their training', async () => {
+  const x = await register('Returner'); const w = new Date(Date.now() - 100 * 864e5).toISOString().slice(0, 10), v = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+  const id = await as(U.boss, 'create_personnel', { p_roblox_id: idOf('Returner'), p_username: 'Returner', p_rank: R.Corporal, p_unit: A, p_enlisted: w });
+  await as(U.HQMan, 'review_account', { p_user: x, p_decision: 'approve' });
+  const c = await save('courses', { code: 'ARC', name: 'Archive course' });
+  await as(U.HQMan, 'award_training', { p_id: id, p_course: c, p_date: v });
+  const ap = await as(x, 'submit_application', { p_type: 'promotion', p_statement: 'Please promote me', p_target: R.Sergeant });
+  await denied(as(U.HQMan, 'discharge', { p_id: id, p_date: '2001-01-01', p_reason: 'typo' }), /before they joined/);
+  await as(U.HQMan, 'discharge', { p_id: id, p_date: v, p_reason: 'Left' });
+  for (const t of ['personnel', 'units', 'announcements', 'training_records']) assert.equal((await d.select(x, t)).length, 0, t);
+  assert.equal((await one('select status from applications where id = $1', [ap])).status, 'withdrawn');
+  const find = async (s) => (await as(U.HQMan, 'search_personnel', { p_q: 'Returner', p_status: s })).total;
+  assert.equal(await find('serving'), 0); assert.equal(await find('discharged'), 1);
+  await denied(as(U.AlphaPte, 'request_rejoin', {}), /cannot ask/);
+  await as(x, 'request_rejoin', { p_message: 'Back please' });
+  await denied(as(U.HQMan, 'review_account', { p_user: x, p_decision: 'approve' }), /served before/);
+  await as(U.HQMan, 'review_account', { p_user: x, p_decision: 'approve', p_rank: R.Private, p_unit: B });
+  const p = (await d.select(x, 'personnel_view', { eq: { id } }))[0];
+  assert.equal(p.rank_name, 'Private'); assert.equal(p.unit_name, 'Bravo Regiment'); assert.equal(p.prior_service_days, 40);
+  assert.equal((await d.select(x, 'training_records', { eq: { personnel_id: id } })).length, 1);
+  assert.equal((await one('select current_date - service_from as n from personnel_view where id = $1', [id])).n, 40);
+  await as(U.HQMan, 'discharge', { p_id: id, p_date: null, p_reason: 'Left again' });
+  await denied(as(U.AlphaCO, 'reinstate', { p_id: id }), /not found/);
+  await as(U.HQMan, 'reinstate', { p_id: id, p_rank: R.Corporal });
+  assert.equal((await d.select(x, 'accounts'))[0].status, 'approved');
+  assert.equal((await one('select prior_service_days as n from personnel where id = $1', [id])).n, 40);
+  // Suspended, then discharged: lifting the suspension must not reopen access.
+  await as(U.HQMan, 'review_account', { p_user: x, p_decision: 'suspend', p_message: 'Conduct' });
+  await as(U.HQMan, 'discharge', { p_id: id, p_date: null, p_reason: 'Conduct' });
+  await denied(as(x, 'request_rejoin', {}), /cannot ask/);
+  await as(U.HQMan, 'review_account', { p_user: x, p_decision: 'approve' });
+  assert.equal((await d.select(x, 'accounts'))[0].status, 'discharged');
+});
 test('every change is logged, the log cannot be altered, and codes stay out of it', async () => {
   const l = await one("select * from audit_log where entity = 'personnel' and action = 'update' and actor_name = 'AlphaAdmin' limit 1");
   assert.ok(l.old_data.rank_id !== l.new_data.rank_id);
