@@ -241,6 +241,26 @@ test('permanent delete: system administrators only, archived people only, and no
   assert.equal((await one("select count(*)::int n from auth.users where email like 'Junk%'")).n, 0);
   await denied(as(U.boss, 'delete_person', { p_user: U.boss, p_confirm: 'Boss', p_reason: 'Oops' }), /Suspend|yourself/);
 });
+test('service numbers: right format, never repeated, and roll over to the next block', async () => {
+  const mk = (n) => as(U.boss, 'create_personnel', { p_roblox_id: 700000 + n, p_username: 'Number_' + n, p_rank: R.Private, p_unit: A });
+  const num = async (i) => (await one('select service_number s from personnel where id = $1', [i])).s;
+  const first = await mk(1), n1 = await num(first); assert.match(n1, /^3047\d{4}$/);
+  // Leave exactly one number free in the 3047 block.
+  await d.db.query("insert into issued_service_numbers (number) select '3047' || lpad(g::text, 4, '0') from generate_series(0, 9999) g where g <> 1234 on conflict do nothing");
+  await d.db.query("delete from issued_service_numbers where number = '30471234' and personnel_id is null");
+  if (!(await one("select 1 x from issued_service_numbers where number = '30471234'"))) assert.equal(await num(await mk(2)), '30471234');
+  const next = await mk(3); assert.match(await num(next), /^3048\d{4}$/);
+  // A deleted person's number stays retired.
+  await as(U.boss, 'discharge', { p_id: first, p_date: null, p_reason: 'Left' });
+  await as(U.boss, 'delete_person', { p_id: first, p_confirm: 'Number_1', p_reason: 'Test' });
+  await denied(as(U.boss, 'create_personnel', { p_roblox_id: 700009, p_username: 'Number_9', p_rank: R.Private, p_unit: A, p_service_number: n1 }), /already been issued/);
+  await denied(as(U.boss, 'edit_personnel', { p_id: next, p_username: 'Number_3', p_service_number: n1, p_enlisted: '2026-01-01', p_status: 'active' }), /already been issued/);
+  const own = await num(next);
+  for (const s of ['30490001', own]) await as(U.boss, 'edit_personnel', { p_id: next, p_username: 'Number_3', p_service_number: s, p_enlisted: '2026-01-01', p_status: 'active' });
+  assert.equal((await one('select count(*) - count(distinct service_number) as n from personnel')).n, 0);
+  await denied(d.as('authenticated', U.AlphaPte, (tx) => tx.query('select * from issued_service_numbers')), /permission denied/);
+  await denied(save('settings', { service_number_prefix: 'AB' }, 1), /check/);
+});
 test('every change is logged, the log cannot be altered, and codes stay out of it', async () => {
   const l = await one("select * from audit_log where entity = 'personnel' and action = 'update' and actor_name = 'AlphaAdmin' limit 1");
   assert.ok(l.old_data.rank_id !== l.new_data.rank_id);
