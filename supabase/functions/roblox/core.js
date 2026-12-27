@@ -28,13 +28,24 @@ async function avatar(id, fetcher) {
 }
 const profile = (id, fetcher) => call(`https://users.roblox.com/v1/users/${Number(id)}`, {}, fetcher);
 
+/** The person's bio, or null if it cannot be read (no key, a rejected key, or a bio that is not visible to everyone). */
+async function bio(id, key, fetcher) {
+  if (!key) return null;
+  try {
+    const r = await fetcher(`https://apis.roblox.com/cloud/v2/users/${Number(id)}`, { headers: { 'x-api-key': key }, signal: AbortSignal.timeout(10000) });
+    if (!r.ok) { console.error('Roblox API key check failed with status', r.status); return null; }
+    return (await r.json()).about?.trim() || null;
+  } catch { return null; }
+}
+const words = (t) => String(t).toLowerCase().split(/[^a-z]+/).filter(Boolean).join(' ');
+
 function makeCode() {
   const n = crypto.getRandomValues(new Uint32Array(6));
   return Array.from(n, (x) => WORDS[x % WORDS.length]).join(' ');
 }
 
 /** rpc(name, args) must run as the service role. userId must already be authenticated. */
-export async function handle({ action, ...input }, userId, rpc, fetcher = fetch) {
+export async function handle({ action, ...input }, userId, rpc, fetcher = fetch, key = '') {
   if (action === 'lookup') return lookup(input.username, fetcher);
   if (action === 'begin') {
     const u = await lookup(input.username, fetcher);
@@ -46,10 +57,11 @@ export async function handle({ action, ...input }, userId, rpc, fetcher = fetch)
   const account = await rpc('svc_get_account', { p_user: userId });
   if (!account) throw new UserError('Start registration first.');
   if (action === 'verify') {
-    const p = await profile(account.roblox_id, fetcher);
-    if (!String(p.description || '').toLowerCase().replace(/\s+/g, ' ').includes(account.verify_code)) {
-      throw new UserError('The phrase is not in your Roblox About section yet. Save your profile, wait a moment and try again.');
-    }
+    if (account.status !== 'unverified') throw new UserError('This has already been sent. Refresh the page.');
+    const text = await bio(account.roblox_id, key, fetcher);
+    // Cannot be read: an administrator looks at the profile instead.
+    if (text === null) { await rpc('svc_request_ownership_check', { p_user: userId }); return { manual: true }; }
+    if (!` ${words(text)} `.includes(` ${words(account.verify_code)} `)) throw new UserError('The phrase is not in your Roblox About section yet. Save your profile, wait a few minutes and try again.');
     await rpc('svc_mark_verified', { p_user: userId, p_roblox_id: account.roblox_id, p_code: account.verify_code });
     return { ok: true };
   }

@@ -32,7 +32,7 @@ const routes = {
   async password({ password }, uid) { if (!uid || (password || '').length < 10) throw new UserError('Use at least 10 characters.'); await d.db.query('update auth.users set password_hash = $1 where id = $2', [hash(password), uid]); return {}; },
   rpc: ({ name, args }, uid) => d.rpc(uid ? 'authenticated' : 'anon', uid, name, args),
   select: ({ table, options }, uid) => (uid ? d.select(uid, table, options) : []),
-  roblox(body, uid) { if (!uid) throw new UserError('Sign in first.'); return handle(body, uid, (n, a) => d.rpc('service_role', null, n, a), fetcher); },
+  roblox(body, uid) { if (!uid) throw new UserError('Sign in first.'); return handle(body, uid, (n, a) => d.rpc('service_role', null, n, a), fetcher, process.env.ROBLOX_API_KEY); },
 };
 http.createServer(async (req, res) => {
   const send = (s, b) => { res.writeHead(s, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(b ?? null)); };

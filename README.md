@@ -48,8 +48,17 @@ Supabase's built-in email only reaches your own project team, so choose one:
 
 Set the minimum password length to 10 in the same place.
 
+**Discord sign-in:** create an app at https://discord.com/developers/applications, add `https://YOUR-PROJECT-REF.supabase.co/auth/v1/callback` under OAuth2 > Redirects, then enter its Client ID and Client Secret in Supabase under Authentication > Sign In / Providers > Discord.
+
+Turn "Confirm email" on before inviting members. Without it, someone could register another person's email address and share the account when that person signs in with Discord.
+
+### Checking Roblox ownership
+Roblox stopped publishing bios in August 2026. Without a key, administrators look for each new member's phrase on their profile and confirm it under **Accounts and access**.
+
+To check automatically, create an API key at https://create.roblox.com/dashboard/credentials and save it in Supabase under Edge Functions > Secrets as `ROBLOX_API_KEY`. Bios that are not visible to everyone still go to an administrator.
+
 ### 4. Become the first administrator
-1. Register on your site and verify your Roblox account.
+1. Register on your site. Nobody can confirm the first account, so run this in the Supabase SQL Editor with your own username: `update public.accounts set verified_at = now(), status = 'pending' where roblox_username = 'YourRobloxName' and verified_at is null;`
 2. In Supabase, open the **SQL Editor** and run this once with your Roblox username:
 
 ```sql

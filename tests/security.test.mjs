@@ -11,11 +11,13 @@ const fakeRoblox = async (url, init) => {
   const j = (x) => new Response(JSON.stringify(x));
   if (url.endsWith('/usernames/users')) { const n = JSON.parse(init.body).usernames[0]; return j({ data: n === 'Nobody' ? [] : [{ id: idOf(n), name: n, displayName: n }] }); }
   if (url.includes('avatar-headshot')) return j({ data: [{ imageUrl: 'https://tr.rbxcdn.com/x.png' }] });
-  const id = Number(url.split('/').pop()); return j({ id, name: nameOf(id), displayName: nameOf(id), description: bio[id] || '' });
+  const id = Number(url.split('/').pop());
+  if (url.includes('/cloud/v2/')) return init.headers['x-api-key'] === 'good' ? j({ id: String(id), about: bio[id] }) : new Response('{}', { status: 401 });
+  return j({ id, name: nameOf(id), displayName: nameOf(id) }); // Roblox leaves the bio out of this one
 };
 const names = []; const idOf = (n) => (names.includes(n) || names.push(n), 1000 + names.indexOf(n)); const nameOf = (id) => names[id - 1000];
 const svc = (n, a) => d.rpc('service_role', null, n, a);
-const rob = (uid, body) => handle(body, uid, svc, fakeRoblox);
+const rob = (uid, body, key = 'good') => handle(body, uid, svc, fakeRoblox, key);
 const as = (uid, name, args) => d.rpc('authenticated', uid, name, args);
 const newUser = async (n) => (await one('insert into auth.users (email) values ($1) returning id', [n + '@example.test'])).id;
 async function register(n) {
@@ -48,9 +50,30 @@ test('ownership check: wrong ID, missing phrase and duplicates are refused', asy
   await denied(rob(x, { action: 'begin', username: 'AlphaPte', robloxId: 5 }), /does not belong/);
   await denied(rob(x, { action: 'begin', username: 'AlphaPte', robloxId: idOf('AlphaPte') }), /already registered/);
   await rob(x, { action: 'begin', username: 'NewGuy', robloxId: idOf('NewGuy') });
+  bio[idOf('NewGuy')] = 'nothing useful here';
   await denied(rob(x, { action: 'verify' }), /not in your Roblox/);
   await denied(as(U.boss, 'review_account', { p_user: x, p_decision: 'approve' }), /not yet proved/);
   await denied(rob(x, { action: 'lookup', username: 'Nobody' }), /No active/);
+});
+test('ownership can be confirmed by an administrator when the bio cannot be read', async () => {
+  for (const [name, key] of [['NoKey', ''], ['BadKey', 'bad'], ['HiddenBio', 'good']]) {
+    const x = await newUser(name); const { code } = await rob(x, { action: 'begin', username: name, robloxId: idOf(name) });
+    assert.deepEqual(await rob(x, { action: 'verify' }, key), { manual: true });
+    const seen = async (u) => (await as(u, 'list_accounts', { p_q: name })).rows[0];
+    assert.equal((await seen(U.HQMan)).phrase, code);
+    await denied(as(U.HQMan, 'review_account', { p_user: x, p_decision: 'approve' }), /not yet proved/);
+    for (const u of [x, U.AlphaPte, U.AlphaCO]) await denied(as(u, 'confirm_ownership', { p_user: x, p_found: true }), /permission/);
+    await denied(d.rpc('authenticated', x, 'svc_request_ownership_check', { p_user: x }), /permission denied/);
+    await as(U.HQMan, 'confirm_ownership', { p_user: x, p_found: false, p_message: 'Not there yet' });
+    assert.equal((await d.select(x, 'accounts'))[0].status, 'unverified');
+    await rob(x, { action: 'verify' }, key);
+    await as(U.HQMan, 'confirm_ownership', { p_user: x, p_found: true });
+    await denied(as(U.HQMan, 'confirm_ownership', { p_user: x, p_found: true }), /does not need/);
+    assert.equal((await seen(U.HQMan)).phrase, null);
+    await as(U.HQMan, 'review_account', { p_user: x, p_decision: 'approve' });
+  }
+  const own = await newUser('squat'); await d.db.query("insert into accounts (user_id, roblox_id, roblox_username, verify_code, status) values ($1, $2, 'NoKey', 'x', 'pending')", [own, idOf('NoKey')]);
+  await denied(as(U.HQMan, 'confirm_ownership', { p_user: own, p_found: true }), /already proved/);
 });
 test('new accounts see nothing until approved', async () => {
   const p = await register('Pending');

@@ -18,7 +18,7 @@ Deno.serve(async (req) => {
       if (r.error) throw r.error.code === 'P0001' || r.error.code === '42501' ? new UserError(r.error.message) : r.error;
       return r.data;
     };
-    return reply(await handle(await req.json(), data.user.id, rpc));
+    return reply(await handle(await req.json(), data.user.id, rpc, fetch, env('ROBLOX_API_KEY')));
   } catch (e) {
     if (e instanceof UserError) return reply({ error: e.message }, 400);
     console.error(e);
