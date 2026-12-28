@@ -16,20 +16,20 @@ function Device({ type, metal, id }) {
 }
 const Cross = ({ metal }) => { const [hi, , line] = METAL[metal]; return <path transform="translate(50 15)" d="M-1.500-1.500-3.500-8H3.500L1.500-1.500 8-3.500V3.500L1.500 1.500 3.500 8H-3.500L-1.500 1.500-8 3.500V-3.500Z" fill={hi} stroke={line} strokeWidth=".7" />; };
 
-export function Ribbon({ medal, device = 'none', width = 80, label }) {
+export function Ribbon({ medal, device = 'none', width = 80, label, style }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, '');
   if (!validRibbon(medal?.ribbon)) return <span className="ribbon-bad" style={{ width, height: width * 0.3 }} />;
   const bars = medal.ribbon.split(' ').map((s) => s.split(':')), total = bars.reduce((n, [, w]) => n + Number(w), 0); let x = 0;
   const text = label ?? `${medal.name}${device !== 'none' ? `, ${DEVICES[device]}` : ''}`;
-  return (<svg className="ribbon" viewBox="0 0 100 30" width={width} height={width * 0.3} role={text ? 'img' : undefined} aria-label={text || undefined} aria-hidden={text ? undefined : true}>{text && <title>{text}</title>}
+  return (<svg className="ribbon" style={style} viewBox="0 0 100 30" width={width} height={width * 0.3} role={text ? 'img' : undefined} aria-label={text || undefined} aria-hidden={text ? undefined : true}>{text && <title>{text}</title>}
     <defs><pattern id={`${id}w`} width="100" height="2" patternUnits="userSpaceOnUse"><path d="M0 .5H100" stroke="#000" strokeOpacity=".1" /></pattern><linearGradient id={`${id}s`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#fff" stopOpacity=".16" /><stop offset=".45" stopColor="#fff" stopOpacity="0" /><stop offset="1" stopColor="#000" stopOpacity=".2" /></linearGradient></defs>
     {bars.map(([c, w], i) => { const bw = (Number(w) / total) * 100, el = <rect key={i} x={x} width={bw + 0.15} height="30" fill={`#${c}`} />; x += bw; return el; })}
     <rect width="100" height="30" fill={`url(#${id}w)`} /><rect width="100" height="30" fill={`url(#${id}s)`} /><rect x=".5" y=".5" width="99" height="29" fill="none" stroke="#000" strokeOpacity=".45" />
     {medal.emblem && <Cross metal={medal.emblem === 'cross-bronze' ? 'bronze' : 'silver'} />}{device !== 'none' && <Device type={device} metal={device === 'mention' ? medal.mention_metal : 'silver'} id={id} />}</svg>);
 }
-/** Ribbons as worn: rows of three, most senior first, with any short row on top. */
+/** Ribbons as worn: rows of four, most senior first, with any short row on top. */
 export function Rack({ awards, medals }) {
   const list = awards.map((a) => ({ ...a, medal: medals.find((m) => m.id === a.medal_id) })).filter((a) => a.medal).sort((a, b) => a.medal.sort - b.medal.sort);
-  if (!list.length) return null; const first = list.length % 3 || 3, rows = [list.slice(0, first)]; for (let i = first; i < list.length; i += 3) rows.push(list.slice(i, i + 3));
-  return <div className="rack">{rows.map((r) => <div key={r[0].id}>{r.map((a) => <Ribbon key={a.id} medal={a.medal} device={a.device} />)}</div>)}</div>;
+  if (!list.length) return null; const first = list.length % 4 || 4, rows = [list.slice(0, first)]; for (let i = first; i < list.length; i += 4) rows.push(list.slice(i, i + 4));
+  return <div className="rack">{rows.map((r) => <div key={r[0].id}>{r.map((a) => <Ribbon key={a.id} medal={a.medal} device={a.device} style={{ width: 'min(80px, 19vw)', height: 'auto' }} />)}</div>)}</div>;
 }
