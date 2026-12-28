@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { rpc, select } from '../lib/api.js';
+import { portraits, rpc, select } from '../lib/api.js';
 import { Avatar, Empty, Load, Page, Pager, Panel, SearchBox, Status, cap, date, opts, serviceLength, today, useApp, useAsk, useData, useDebounced } from '../lib/ui.jsx';
 import { RankImage } from '../lib/badges.jsx';
 import { Banner, Details, History, Honours, Progress, Qualifications, Training, letters, useRecord } from './Record.jsx';
@@ -9,7 +9,9 @@ import { Banner, Details, History, Honours, Progress, Qualifications, Training, 
 const erase = (ask, name, args, after) => ask({ title: `Permanently delete ${name}?`, submit: 'Delete permanently', danger: true, done: 'Permanently deleted.',
   text: 'This erases their record, history, training, applications and sign-in, and removes their details from the audit log. It cannot be undone, and nothing can be brought back if they return.',
   fields: [{ name: 'p_confirm', label: `Type ${name} to confirm`, required: true, autoComplete: 'off' }, { name: 'p_reason', label: 'Reason', required: true, maxLength: 300, help: 'This stays in the audit log, so leave out names and personal details.' }],
-  onSubmit: async (v) => { await rpc('delete_person', { ...args, ...v }); await after(); } });
+  onSubmit: async (v) => {
+    const pics = args.p_id ? (await rpc('list_personalities')).filter((x) => x.personnel_id === args.p_id && x.portrait_path).map((x) => x.portrait_path) : [];
+    await rpc('delete_person', { ...args, ...v }); await Promise.all(pics.map((x) => portraits.remove(x).catch(() => {}))); await after(); } });
 
 export function AdminHome() {
   const app = useApp(), d = useData(() => rpc('admin_summary'));

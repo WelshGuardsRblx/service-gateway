@@ -40,8 +40,8 @@ const routes = {
 http.createServer(async (req, res) => {
   const send = (s, b) => { res.writeHead(s, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(b ?? null)); };
   try {
-    if (req.method === 'GET' && req.url.startsWith('/local-api/image/')) { // event pictures are public, as they are on Supabase
-      const f = (await d.db.query("select local_data from storage.objects where bucket_id = 'event-images' and name = $1", [req.url.slice(17)])).rows[0]; if (!f) return send(404, {});
+    if (req.method === 'GET' && req.url.startsWith('/local-api/image/')) { const [bucket, ...rest] = req.url.slice(17).split('/'); // pictures are public, as they are on Supabase
+      const f = (await d.db.query("select local_data from storage.objects where bucket_id = $1 and bucket_id in (select id from storage.buckets where public) and name = $2", [bucket, rest.join('/')])).rows[0]; if (!f) return send(404, {});
       const [head, body] = f.local_data.split(','); res.writeHead(200, { 'Content-Type': head.slice(5).split(';')[0] }); return res.end(Buffer.from(body, 'base64'));
     }
     let raw = ''; for await (const c of req) raw += c;

@@ -450,6 +450,30 @@ test('calendar events: who can post, booking types, pictures and dates', async (
   assert.equal((await as(U.AlphaAdmin, 'course_event', { p_id: e })).runs, true); assert.equal((await as(U.AlphaAdmin, 'course_event', { p_id: e })).director_id, own);
   await d.db.query("delete from role_permissions where permission = 'events.manage' and role_id = $1", [ROLE['Regimental Administrator']]); await denied(as(U.AlphaAdmin, 'cancel_course_event', { p_id: e, p_reason: 'no longer' }), /permission/);
 });
+test('battalion personalities: only headquarters and system administrators can change them', async () => {
+  await join('Star', 'Sergeant', B); const star = await pid(U.Star), add = (u, o = {}) => as(u, 'save_personality', { p_person: star, ...o }), list = (u) => as(u, 'list_personalities', {});
+  const put = (u, path) => d.as('authenticated', u, (tx) => tx.query("insert into storage.objects (bucket_id, name) values ('portraits', $1)", [path]));
+  for (const u of [U.AlphaPte, U.AlphaAdmin, U.AlphaCO, U.Trainee2]) { await denied(add(u), /permission/); await denied(put(u, 'a.jpg'), /row-level security/); }
+  await add(U.HQMan, { p_appointment: 'Mascot Handler' }); await add(U.boss, { p_person: null, p_rank: R.Sergeant, p_name: 'J Bloggs', p_appointment: 'Honorary Drummer' });
+  await denied(add(U.HQMan, { p_person: null, p_name: 'No job' }), /Choose a person/); await denied(add(U.HQMan, { p_portrait: 'a.jpg' }), /did not finish/);
+  let l = await list(U.Trainee2); assert.deepEqual(l.map((x) => [x.rank, x.name, x.appointment]), [['Sgt', 'Star', 'Mascot Handler'], ['Sgt', 'J Bloggs', 'Honorary Drummer']]);
+  const [a, b] = l.map((x) => x.id);
+  await denied(d.select(U.Trainee2, 'personalities'), /permission denied|Unknown/); assert.deepEqual(await list(await newUser('stranger')), []);
+  // portraits, order, and following promotions
+  await put(U.HQMan, 'a.jpg'); await put(U.HQMan, 'b.jpg'); assert.equal(await add(U.HQMan, { p_id: a, p_portrait: 'a.jpg' }), null); assert.equal(await add(U.HQMan, { p_id: a, p_portrait: 'b.jpg' }), 'a.jpg');
+  await denied(as(U.AlphaAdmin, 'move_personality', { p_id: b, p_earlier: true }), /permission/); await as(U.HQMan, 'move_personality', { p_id: b, p_earlier: true }); await as(U.HQMan, 'move_personality', { p_id: b, p_earlier: true });
+  assert.deepEqual((await list(U.Trainee2)).map((x) => x.id), [b, a]);
+  await d.db.query('update personnel set rank_id = $1 where id = $2', [R['Staff Sergeant'], star]); assert.equal((await list(U.Trainee2))[1].rank, 'SSgt');
+  // leaving
+  await as(U.boss, 'discharge', { p_id: star, p_date: null, p_reason: 'Left the group' }); assert.equal((await list(U.Trainee2)).length, 1); assert.equal((await list(U.HQMan)).length, 2); await denied(add(U.HQMan), /not currently serving/);
+  await as(U.boss, 'delete_person', { p_id: star, p_confirm: 'Star', p_reason: 'Asked to be removed' }); assert.equal((await list(U.HQMan)).length, 1);
+  // posts on the chart hold one person each
+  await denied(as(U.AlphaAdmin, 'save_personality', { p_name: 'X', p_slot: 'rsm' }), /permission/); await denied(as(U.HQMan, 'save_personality', { p_name: 'X', p_slot: 'king' }), /check constraint/);
+  await as(U.HQMan, 'save_personality', { p_name: 'A Post', p_slot: 'rsm' }); await denied(as(U.HQMan, 'save_personality', { p_name: 'B Post', p_slot: 'rsm' }), /already holds/);
+  const post = (await list(U.Trainee2)).find((x) => x.slot === 'rsm'); assert.equal(post.appointment, null);
+  await as(U.HQMan, 'save_personality', { p_id: post.id, p_name: 'A Post', p_slot: 'pow-csm' }); await as(U.HQMan, 'remove_personality', { p_id: post.id });
+  await denied(as(U.AlphaAdmin, 'remove_personality', { p_id: b }), /permission/); await as(U.HQMan, 'remove_personality', { p_id: b }); assert.deepEqual(await list(U.boss), []);
+});
 test('every change is logged, the log cannot be altered, and codes stay out of it', async () => {
   const l = await one("select * from audit_log where entity = 'personnel' and action = 'update' and actor_name = 'AlphaAdmin' limit 1");
   assert.ok(l.old_data.rank_id !== l.new_data.rank_id);

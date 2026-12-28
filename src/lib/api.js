@@ -54,17 +54,25 @@ async function put(bucket, path, body) {
   const { error } = await sb.storage.from(bucket).upload(path, body, { contentType: body.type, cacheControl: '31536000' }); if (error) fail(error);
 }
 async function drop(bucket, path) { if (LOCAL) return local('unupload', { bucket, path }); const { error } = await sb.storage.from(bucket).remove([path]); if (error) fail(error); }
-/** Pictures for the top of event cards. */
+const publicUrl = (bucket, path) => (LOCAL ? `/local-api/image/${bucket}/${path}` : sb.storage.from(bucket).getPublicUrl(path).data.publicUrl);
+/** Shrinks a chosen photo so its longest side is at most `max`. */
+async function smaller(file, max) {
+  let bmp; try { bmp = await createImageBitmap(file); } catch { fail({ message: 'That picture could not be opened. Use a PNG, JPG or WebP.' }); }
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = 'high'; x.drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise((r) => c.toBlob(r, 'image/jpeg', 0.82));
+}
+/** Pictures for the top of event cards. add() stores one and returns where it was put. */
 export const pictures = {
-  url: (path) => (LOCAL ? '/local-api/image/' + path : sb.storage.from('event-images').getPublicUrl(path).data.publicUrl),
-  /** Shrinks a chosen picture to card size, stores it and returns where it was put. */
-  async add(event, file) {
-    let bmp; try { bmp = await createImageBitmap(file); } catch { fail({ message: 'That picture could not be opened. Use a PNG, JPG or WebP.' }); }
-    const k = Math.min(1, 1000 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
-    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = 'high'; x.drawImage(bmp, 0, 0, c.width, c.height);
-    const body = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.82)), path = `${event}/${crypto.randomUUID()}.jpg`; await put('event-images', path, body); return path;
-  },
+  url: (path) => publicUrl('event-images', path),
+  async add(event, file) { const path = `${event}/${crypto.randomUUID()}.jpg`; await put('event-images', path, await smaller(file, 1000)); return path; },
   remove: (path) => drop('event-images', path),
+};
+/** Portraits for Battalion Personalities. */
+export const portraits = {
+  url: (path) => publicUrl('portraits', path),
+  async add(file) { const path = `${crypto.randomUUID()}.jpg`; await put('portraits', path, await smaller(file, 800)); return path; },
+  remove: (path) => drop('portraits', path),
 };
 export const files = {
   accept: Object.keys(TYPES).map((t) => '.' + t).join(','),
