@@ -320,6 +320,15 @@ test('course badges: optional, safe formats only, and kept out of the audit log'
   await set(U.boss, null); assert.equal((await d.select(U.boss, 'course_badges')).length, 0);
   await set(U.boss, png); await as(U.boss, 'delete_item', { p_table: 'courses', p_id: c }); assert.equal((await d.select(U.boss, 'course_badges')).length, 0);
 });
+test('rank images: optional, safe formats only, managers only', async () => {
+  const r = await save('ranks', { name: 'Trainee Guardsman', abbreviation: 'Tr', grade: 90, category: 'Other Ranks' }), png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==';
+  const set = (u, image) => as(u, 'set_rank_badge', { p_rank: r, p_image: image });
+  await denied(set(U.AlphaCO, png), /permission/); await denied(set(U.boss, 'data:image/svg+xml;base64,PHN2Zz4='), /PNG, JPG or WebP/);
+  await set(U.boss, png); assert.equal((await d.select(U.AlphaPte, 'rank_badges')).length, 1);
+  await denied(d.as('authenticated', U.AlphaPte, (tx) => tx.query('delete from rank_badges')), /permission denied/);
+  assert.equal((await one("select count(*)::int n from audit_log l where l::text like '%base64%'")).n, 0);
+  await as(U.boss, 'delete_item', { p_table: 'ranks', p_id: r }); assert.equal((await d.select(U.boss, 'rank_badges')).length, 0);
+});
 test('every change is logged, the log cannot be altered, and codes stay out of it', async () => {
   const l = await one("select * from audit_log where entity = 'personnel' and action = 'update' and actor_name = 'AlphaAdmin' limit 1");
   assert.ok(l.old_data.rank_id !== l.new_data.rank_id);

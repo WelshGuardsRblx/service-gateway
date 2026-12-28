@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ExternalLink } from 'lucide-react';
 import { rpc, select } from '../lib/api.js';
+import { RankImage } from '../lib/badges.jsx';
 import { Avatar, Empty, Load, Page, Pager, Panel, SearchBox, cap, date, useApp, useData, useDebounced } from '../lib/ui.jsx';
 
 export function Notices() {
@@ -12,7 +13,7 @@ export function Directory() {
   const { ref } = useApp(), [q, setQ] = useState(''), [unit, setUnit] = useState(''), [page, setPage] = useState(0), dq = useDebounced(q);
   const d = useData(() => rpc('directory', { p_q: dq, p_unit: unit ? Number(unit) : null, p_limit: 30, p_offset: page * 30 }), [dq, unit, page]);
   return <Page title="Directory" intro="Everyone currently serving."><div className="filters"><SearchBox value={q} onChange={(v) => { setQ(v); setPage(0); }} label="Name or appointment" /><select aria-label="Unit" value={unit} onChange={(e) => { setUnit(e.target.value); setPage(0); }}><option value="">All units</option>{ref.units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></div>
-    <Panel flush><Load from={d}>{(r) => (r.rows.length ? <><div className="table"><table><thead><tr><th>Name</th><th>Rank</th><th>Appointment</th><th>Unit</th></tr></thead><tbody>{r.rows.map((p) => <tr key={p.id}><td><span className="cell"><Avatar src={p.avatar_url} name={p.roblox_username} size={28} /><a href={`https://www.roblox.com/users/${p.roblox_id}/profile`} target="_blank" rel="noreferrer noopener">{p.roblox_username}</a></span></td><td>{p.rank_name}</td><td>{p.appointment_name || '–'}</td><td>{p.unit_name}</td></tr>)}</tbody></table></div><Pager total={r.total} size={30} page={page} onPage={setPage} /></> : <Empty>Nobody matches that search.</Empty>)}</Load></Panel></Page>;
+    <Panel flush><Load from={d}>{(r) => (r.rows.length ? <><div className="table"><table><thead><tr><th>Name</th><th>Rank</th><th>Appointment</th><th>Unit</th></tr></thead><tbody>{r.rows.map((p) => <tr key={p.id}><td><span className="cell"><Avatar src={p.avatar_url} name={p.roblox_username} size={28} /><a href={`https://www.roblox.com/users/${p.roblox_id}/profile`} target="_blank" rel="noreferrer noopener">{p.roblox_username}</a></span></td><td><span className="cell"><RankImage id={ref.ranks.find((r) => r.name === p.rank_name)?.id} />{p.rank_name}</span></td><td>{p.appointment_name || '–'}</td><td>{p.unit_name}</td></tr>)}</tbody></table></div><Pager total={r.total} size={30} page={page} onPage={setPage} /></> : <Empty>Nobody matches that search.</Empty>)}</Load></Panel></Page>;
 }
 export function Chain() {
   const d = useData(() => rpc('chain_of_command'));
