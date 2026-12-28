@@ -32,6 +32,9 @@ const routes = {
   async password({ password }, uid) { if (!uid || (password || '').length < 10) throw new UserError('Use at least 10 characters.'); await d.db.query('update auth.users set password_hash = $1 where id = $2', [hash(password), uid]); return {}; },
   rpc: ({ name, args }, uid) => d.rpc(uid ? 'authenticated' : 'anon', uid, name, args),
   select: ({ table, options }, uid) => (uid ? d.select(uid, table, options) : []),
+  upload: ({ path, data }, uid) => d.as('authenticated', uid, async (tx) => { await tx.query("insert into storage.objects (bucket_id, name, local_data) values ('course-files', $1, $2)", [path, data]); return {}; }),
+  download: ({ path }, uid) => d.as('authenticated', uid, async (tx) => { const r = (await tx.query("select local_data from storage.objects where bucket_id = 'course-files' and name = $1", [path])).rows[0]; if (!r) throw new UserError('Object not found'); return { url: r.local_data }; }),
+  unupload: ({ path }, uid) => d.as('authenticated', uid, async (tx) => { await tx.query("delete from storage.objects where bucket_id = 'course-files' and name = $1", [path]); return {}; }),
   roblox(body, uid) { if (!uid) throw new UserError('Sign in first.'); return handle(body, uid, (n, a) => d.rpc('service_role', null, n, a), fetcher, process.env.ROBLOX_API_KEY); },
 };
 http.createServer(async (req, res) => {

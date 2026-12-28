@@ -329,6 +329,97 @@ test('rank images: optional, safe formats only, managers only', async () => {
   assert.equal((await one("select count(*)::int n from audit_log l where l::text like '%base64%'")).n, 0);
   await as(U.boss, 'delete_item', { p_table: 'ranks', p_id: r }); assert.equal((await d.select(U.boss, 'rank_badges', { eq: { rank_id: r } })).length, 0);
 });
+test('course events: pre-requisites deny automatically, directors decide, passing updates the record', async () => {
+  await join('Director', 'Sergeant', A); await join('OtherDir', 'Sergeant', B); await join('Trainee', 'Private', A1); await join('Trainee2', 'Private', B); await join('Junior', 'Private', A1);
+  const CD = ROLE['Course Director'] ?? await id('roles', 'Course Director'), P = {}; for (const k of ['Director', 'OtherDir', 'Trainee', 'Trainee2', 'Junior', 'AlphaPte']) P[k] = await pid(U[k]);
+  for (const k of ['Director', 'OtherDir']) await as(U.boss, 'assign_role', { p_user: U[k], p_role: CD, p_unit: A });
+  const basic = await save('courses', { code: 'EV1', name: 'Event basic' }), adv = await save('courses', { code: 'EV2', name: 'Event advanced', valid_days: 90 });
+  const soon = new Date(Date.now() + 864e5).toISOString(), ago = new Date(Date.now() - 36e5).toISOString();
+  const reqs = [{ kind: 'course', course_id: basic }, { kind: 'rank', rank_id: R.Private }];
+  const mk = (u, o = {}) => as(u, 'save_course_event', { p_id: null, p_course: adv, p_starts_at: soon, p_places: 1, p_requirements: JSON.stringify(reqs), ...o });
+  const book = (k, e) => as(U[k], 'book_course', { p_event: e }), ev = (k, e) => as(U[k], 'course_event', { p_id: e });
+  const bid = async (k, e) => (await one('select id from course_bookings where event_id = $1 and personnel_id = $2', [e, P[k]])).id;
+  const decide = (k, b, d2, n = '') => as(U[k], 'decide_booking', { p_id: b, p_decision: d2, p_note: n }), result = (k, b, r) => as(U[k], 'set_course_result', { p_id: b, p_result: r });
+
+  // creating
+  await denied(mk(U.AlphaPte), /permission/); await denied(mk(U.AlphaAdmin), /permission/);
+  await denied(mk(U.Director, { p_starts_at: ago }), /future/); await denied(mk(U.Director, { p_director: P.Trainee }), /cannot direct/);
+  await denied(mk(U.Director, { p_requirements: JSON.stringify([{ kind: 'course' }]) }), /blank/); await denied(mk(U.Director, { p_requirements: JSON.stringify([{ kind: 'course', course_id: adv }]) }), /itself/);
+  const e = await mk(U.Director); assert.equal((await ev('Director', e)).director_id, P.Director);
+  const edit = (u, o = {}) => as(u, 'save_course_event', { p_id: e, p_course: adv, p_starts_at: soon, p_places: 1, p_requirements: JSON.stringify(reqs), ...o });
+  await denied(edit(U.OtherDir), /permission/); await denied(as(U.OtherDir, 'cancel_course_event', { p_id: e, p_reason: 'nope' }), /permission/);
+
+  // automatic denial, then booking again once they qualify
+  assert.equal(await book('Trainee', e), 'denied');
+  let b = (await ev('Trainee', e)).mine; assert.ok(b.auto_denied && /Holds Event basic/.test(b.note));
+  await denied(decide('Director', b.id, 'approve'), /not waiting/);
+  for (const k of ['Trainee', 'Trainee2']) await as(U.boss, 'award_training', { p_id: P[k], p_course: basic });
+  assert.equal(await book('Trainee', e), 'pending'); assert.equal(await book('Trainee2', e), 'pending'); await denied(book('Trainee', e), /already booked/);
+  await denied(book('Director', e), /directing/);
+
+  // members see only their own booking
+  assert.equal((await d.select(U.Trainee, 'course_bookings', { eq: { event_id: e } })).length, 1); assert.equal((await ev('Trainee', e)).bookings, null);
+  assert.equal((await d.select(U.OtherDir, 'course_bookings', { eq: { event_id: e } })).length, 0); assert.equal((await ev('Director', e)).bookings.length, 2);
+
+  // deciding
+  const t1 = await bid('Trainee', e), t2 = await bid('Trainee2', e);
+  for (const k of ['Trainee', 'OtherDir', 'AlphaCO']) await denied(decide(k, t1, 'approve'), /permission/);
+  await decide('Director', t1, 'approve'); await denied(decide('Director', t2, 'approve'), /Every place/); await denied(edit(U.Director, { p_places: 1, p_course: basic, p_requirements: '[]' }), /already booked/);
+  await denied(decide('Director', t2, 'deny'), /reason/); await decide('Director', t2, 'deny', 'Next one please'); await denied(book('Trainee2', e), /turned down/);
+  await denied(result('Director', t1, 'passed'), /once the course has started/);
+
+  // tighter rules deny those waiting, not those already approved
+  const e2 = await mk(U.Director, { p_places: null }); await book('Trainee', e2); await book('Trainee2', e2); await decide('Director', await bid('Trainee', e2), 'approve');
+  await as(U.Director, 'save_course_event', { p_id: e2, p_course: adv, p_starts_at: soon, p_requirements: JSON.stringify([...reqs, { kind: 'days_in_service', days: 500 }]) });
+  assert.equal((await ev('Trainee2', e2)).mine.status, 'denied'); assert.equal((await ev('Trainee', e2)).mine.status, 'approved'); assert.equal((await ev('Trainee', e2)).requirements.length, 3);
+  await as(U.Trainee, 'withdraw_booking', { p_id: await bid('Trainee', e2) }); await denied(as(U.Junior, 'withdraw_booking', { p_id: t1 }), /no longer/);
+  await as(U.Director, 'cancel_course_event', { p_id: e2, p_reason: 'Server down' }); await denied(book('AlphaPte', e2), /cancelled/);
+
+  // role on passing: managers only, below own level, and the director must outrank it
+  const passRole = (u, r) => as(u, 'set_course_pass_role', { p_course: adv, p_role: r });
+  await denied(passRole(U.Director, ROLE.NCO), /permission/); await denied(passRole(U.boss, ROLE['System Administrator']), /system administrator/); await denied(passRole(U.HQMan, ROLE.Headquarters), /below your own/);
+  await denied(save('course_pass_roles', { course_id: adv, role_id: 1 }), /Unknown item/);
+  await passRole(U.HQMan, ROLE['Regimental Administrator']); await denied(mk(U.Director), /higher level/); await denied(passRole(U.Director, null), /permission/);
+  await d.db.query('update course_events set starts_at = $1 where id = $2', [ago, e]);
+  await denied(result('Director', t1, 'passed'), /higher level/); await passRole(U.HQMan, ROLE.NCO);
+
+  // results
+  await denied(result('Trainee', t1, 'passed'), /permission/); await denied(result('Director', t2, 'passed'), /with a place/);
+  await result('Director', t1, 'passed'); await denied(result('Director', t1, 'failed'), /no result yet/);
+  const held = async () => [(await d.select(U.Trainee, 'training_records', { eq: { course_id: adv } })).length, (await one('select count(*)::int n from role_assignments where user_id = $1 and role_id = $2 and unit_id = $3', [U.Trainee, ROLE.NCO, A1])).n];
+  assert.deepEqual(await held(), [1, 1]); assert.ok((await d.select(U.Trainee, 'training_records', { eq: { course_id: adv } }))[0].expires_on);
+  assert.ok((await d.select(U.Trainee, 'service_events')).some((x) => x.summary === 'Completed Event advanced' && x.recorded_by_name === 'Director'));
+  await denied(as(U.OtherDir, 'undo_course_result', { p_id: t1, p_reason: 'Wrong person' }), /permission/);
+  await as(U.Director, 'undo_course_result', { p_id: t1, p_reason: 'Wrong person' }); assert.deepEqual(await held(), [0, 0]);
+  await result('Director', t1, 'failed'); assert.deepEqual(await held(), [0, 0]); await denied(book('Trainee', e), /closed/);
+
+  // losing the role ends control, managers can step in, discharge gives up places
+  await d.db.query('delete from role_assignments where user_id = $1', [U.Director]); await denied(edit(U.Director), /permission/); assert.equal((await ev('HQMan', e)).runs, true);
+  const e3 = await mk(U.boss, { p_director: P.OtherDir, p_requirements: '[]' }).catch((x) => x.message); assert.equal(typeof e3, 'number', String(e3));
+  await book('Junior', e3); await as(U.boss, 'discharge', { p_id: P.Junior, p_date: null, p_reason: 'Left the group' });
+  assert.equal((await one('select status from course_bookings where event_id = $1', [e3])).status, 'withdrawn');
+  await as(U.boss, 'delete_person', { p_id: P.Junior, p_confirm: 'Junior', p_reason: 'Asked to be removed' }); assert.equal((await one("select count(*)::int n from audit_log l where l::text like '%Junior%'")).n, 0);
+  await denied(d.as('authenticated', U.Trainee, (tx) => tx.query("update course_bookings set status = 'passed'")), /permission denied/);
+  const out = await newUser('outsider'); assert.equal((await d.select(out, 'course_events')).length, 0); assert.deepEqual(await as(out, 'list_course_events', {}), []); await denied(as(out, 'book_course', { p_event: e3 }), /permission/);
+});
+test('course documents: only the director adds them, and restricted ones need a place', async () => {
+  const c = await id('courses', 'Event basic'), soon = new Date(Date.now() + 864e5).toISOString();
+  const e = await as(U.OtherDir, 'save_course_event', { p_id: null, p_course: c, p_starts_at: soon });
+  const put = (u, path) => d.as('authenticated', u, (tx) => tx.query("insert into storage.objects (bucket_id, name) values ('course-files', $1)", [path]));
+  const sees = async (u) => (await d.as('authenticated', u, (tx) => tx.query('select name from storage.objects'))).rows.length;
+  const add = (u, path, a) => as(u, 'add_course_file', { p_event: e, p_path: path, p_title: 'Brief', p_audience: a });
+  for (const u of [U.Trainee, U.Director, U.AlphaCO]) await denied(put(u, `${e}/a.pdf`), /row-level security/);
+  for (const bad of ['a.pdf', `${e}/../1/a.pdf`, `${e + 1}/a.pdf`, 'x/a.pdf']) await denied(put(U.OtherDir, bad), /row-level security/);
+  await denied(add(U.OtherDir, `${e}/a.pdf`, 'approved'), /did not finish/);
+  await put(U.OtherDir, `${e}/a.pdf`); await put(U.OtherDir, `${e}/b.pdf`); await denied(add(U.Trainee, `${e}/a.pdf`, 'everyone'), /permission/);
+  assert.equal(await sees(U.Trainee), 0); await add(U.OtherDir, `${e}/a.pdf`, 'approved'); await add(U.OtherDir, `${e}/b.pdf`, 'everyone');
+  assert.equal(await sees(U.Trainee), 1); assert.equal((await d.select(U.Trainee, 'course_files')).length, 1); assert.equal(await sees(await newUser('nodocs')), 0);
+  await as(U.Trainee, 'book_course', { p_event: e }); assert.equal(await sees(U.Trainee), 1);
+  await as(U.OtherDir, 'decide_booking', { p_id: (await one('select id from course_bookings where event_id = $1', [e])).id, p_decision: 'approve' }); assert.equal(await sees(U.Trainee), 2);
+  await d.as('authenticated', U.Trainee, (tx) => tx.query('delete from storage.objects')); assert.equal(await sees(U.OtherDir), 2);
+  await denied(as(U.Trainee, 'remove_course_file', { p_id: 1 }), /permission/);
+  const f = (await d.select(U.OtherDir, 'course_files', { order: 'id' }))[0]; assert.equal(await as(U.OtherDir, 'remove_course_file', { p_id: f.id }), f.path); assert.equal(await sees(U.Trainee), 1);
+});
 test('every change is logged, the log cannot be altered, and codes stay out of it', async () => {
   const l = await one("select * from audit_log where entity = 'personnel' and action = 'update' and actor_name = 'AlphaAdmin' limit 1");
   assert.ok(l.old_data.rank_id !== l.new_data.rank_id);

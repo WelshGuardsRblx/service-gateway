@@ -1,8 +1,9 @@
 // Every part of the system is listed here. To add a feature, write a page and add one entry.
 // key: also used for favourites. area: sidebar heading. show(app): who sees it. launcher: tile colour.
-import { Archive as Box, Award, BookOpen, Building2, ClipboardCheck, ClipboardList, Gauge, Home as HomeIcon, IdCard, Link2, Megaphone, Network, Newspaper, ScrollText, Settings as Cog, ShieldCheck, TrendingUp, UserCheck, Users, ContactRound } from 'lucide-react';
+import { Archive as Box, Award, BookOpen, Building2, CalendarDays, ClipboardCheck, ClipboardList, Gauge, Home as HomeIcon, IdCard, Link2, Megaphone, Network, Newspaper, ScrollText, Settings as Cog, ShieldCheck, TrendingUp, UserCheck, Users, ContactRound } from 'lucide-react';
 import Home from './Home.jsx';
 import { MyCareer, MyRecord, MyTraining } from './Record.jsx';
+import { CoursePage, Courses } from './Courses.jsx';
 import { MyApplications, ReviewApplications, ApplicationPage } from './Applications.jsx';
 import { Chain, Directory, Links, Notices, PublicationPage, Publications } from './Modnet.jsx';
 import { Accounts, AdminHome, ArchiveList, PersonnelList, PersonnelPage } from './Admin.jsx';
@@ -16,6 +17,7 @@ export const modules = [
   { key: 'my-record', name: 'My Record', path: '/record', area: S, icon: IdCard, page: MyRecord, launcher: 'navy' },
   { key: 'my-career', name: 'My Career', path: '/career', area: S, icon: TrendingUp, page: MyCareer, launcher: 'green' },
   { key: 'my-training', name: 'My Training', path: '/training', area: S, icon: Award, page: MyTraining, launcher: 'charcoal' },
+  { key: 'courses', name: 'Courses', path: '/courses', area: S, icon: CalendarDays, page: Courses, launcher: 'green', extra: [{ path: '/courses/:id', page: CoursePage }] },
   { key: 'my-applications', name: 'My Applications', path: '/applications', area: S, icon: ClipboardList, page: MyApplications, launcher: 'steel', extra: [{ path: '/applications/:id', page: ApplicationPage }] },
   { key: 'notices', name: 'Notices', path: '/modnet/notices', area: M, icon: Megaphone, page: Notices, launcher: 'green' },
   { key: 'directory', name: 'Directory', path: '/modnet/directory', area: M, icon: ContactRound, page: Directory, launcher: 'navy' },

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { X, Search } from 'lucide-react';
+import { Plus, X, Search } from 'lucide-react';
 import { rpc } from './api.js';
 import { Badge, shrink } from './badges.jsx';
 import { DEVICES, Ribbon, validRibbon } from './ribbon.jsx';
@@ -40,7 +40,7 @@ export function Load({ from, children }) {
 export const Empty = ({ children }) => <p className="empty">{children}</p>;
 export const Page = ({ title, intro, actions, children }) => (<><header className="page-head"><div><h1>{title}</h1>{intro && <p>{intro}</p>}</div>{actions && <div className="actions">{actions}</div>}</header>{children}</>);
 export const Panel = ({ title, actions, children, flush }) => (<section className="panel">{title && <header><h2>{title}</h2>{actions}</header>}<div className={flush ? '' : 'body'}>{children}</div></section>);
-const TONE = { approved: 'good', active: 'good', pending: 'warn', submitted: 'warn', info_requested: 'warn', rejected: 'bad', suspended: 'bad', discharged: 'bad' };
+const TONE = { passed: 'good', failed: 'bad', denied: 'bad', cancelled: 'bad', approved: 'good', active: 'good', pending: 'warn', submitted: 'warn', info_requested: 'warn', rejected: 'bad', suspended: 'bad', discharged: 'bad' };
 const WORD = { info_requested: 'Information needed', submitted: 'Awaiting review', pending: 'Awaiting review', unverified: 'Not verified' };
 export const Status = ({ value }) => <span className={`status ${TONE[value] || ''}`}>{WORD[value] || cap(value)}</span>;
 export function Avatar({ src, name, size = 36 }) {
@@ -79,6 +79,15 @@ function ImagePicker({ id, value, onChange }) {
   const [err, setErr] = useState('');
   return <div className="image-pick">{value && <Badge image={value} size={72} />}<div className="grow"><input id={id} type="file" accept="image/png,image/jpeg,image/webp" onChange={async (e) => { const f = e.target.files[0]; if (!f) return; setErr(''); try { onChange(await shrink(f)); } catch (x) { setErr(x.message); e.target.value = ''; } }} />{value && <button type="button" className="link" onClick={() => { onChange(null); document.getElementById(id).value = ''; }}>Remove picture</button>}{err && <p className="help late" role="alert">{err}</p>}</div></div>;
 }
+const NEEDS = { course: 'Holds a qualification', rank: 'Minimum rank', days_in_rank: 'Days in current rank', days_in_service: 'Days of service' };
+function Requirements({ value, onChange }) {
+  const { ref } = useApp(), rows = value || [], set = (i, r) => onChange(rows.map((x, n) => (n === i ? r : x)));
+  return <div className="needs">{rows.map((r, i) => <div key={i}><select aria-label="Type of pre-requisite" value={r.kind} onChange={(e) => set(i, { kind: e.target.value })}>{Object.entries(NEEDS).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
+    {r.kind === 'course' || r.kind === 'rank' ? <select aria-label={NEEDS[r.kind]} required value={r[r.kind + '_id'] ?? ''} onChange={(e) => set(i, { kind: r.kind, [r.kind + '_id']: Number(e.target.value) || null })}><option value="">Choose…</option>{(r.kind === 'course' ? ref.courses : ref.ranks).map((o) => <option key={o.id} value={o.id}>{o.name}{r.kind === 'rank' && ' or above'}</option>)}</select>
+      : <input type="number" aria-label={NEEDS[r.kind]} min="1" max="10000" required value={r.days ?? ''} onChange={(e) => set(i, { kind: r.kind, days: Number(e.target.value) || null })} />}
+    <button type="button" className="icon" aria-label="Remove pre-requisite" onClick={() => onChange(rows.filter((_, n) => n !== i))}><X size={18} /></button></div>)}
+    <button type="button" className="btn" onClick={() => onChange([...rows, { kind: 'course' }])}><Plus size={16} aria-hidden="true" />Add pre-requisite</button></div>;
+}
 let uid = 0;
 export function Field({ f, value, onChange, all }) {
   const { ref } = useApp() || {};
@@ -86,6 +95,8 @@ export function Field({ f, value, onChange, all }) {
   if (f.type === 'info') return <p className="alert">{f.label}</p>;
   if (f.type === 'checkbox') return <div className="field check"><input id={id} type="checkbox" checked={Boolean(value)} onChange={(e) => onChange(e.target.checked)} /><label htmlFor={id}>{f.label}</label></div>;
   if (f.type === 'checks') return <fieldset className="field"><legend>{f.label}</legend>{f.options.map((o) => <div className="check" key={o.value}><input id={id + o.value} type="checkbox" checked={(value || []).includes(o.value)} onChange={(e) => onChange(e.target.checked ? [...(value || []), o.value] : value.filter((x) => x !== o.value))} /><label htmlFor={id + o.value}>{o.label}</label></div>)}</fieldset>;
+  if (f.type === 'requirements') return <fieldset className="field"><legend>{f.label}</legend><Requirements value={value} onChange={onChange} />{f.help && <p className="help">{f.help}</p>}</fieldset>;
+  if (f.type === 'file') return <div className="field"><label htmlFor={id}>{f.label}</label><input id={id} type="file" accept={f.accept} required={f.required} onChange={(e) => onChange(e.target.files[0] || null)} />{f.help && <p className="help">{f.help}</p>}</div>;
   if (f.type === 'device') return <fieldset className="field"><legend>{f.label}</legend><DevicePicker id={id} value={value} medal={f.medal || ref.medals.find((m) => m.id === Number(all.p_medal))} onChange={onChange} /></fieldset>;
   return (<div className="field"><label htmlFor={id}>{f.label}{!f.required && <span className="muted"> (optional)</span>}</label>
     {f.type === 'textarea' ? <textarea rows={f.rows || 4} maxLength={f.max} {...p} />

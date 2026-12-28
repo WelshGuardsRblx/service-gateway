@@ -14,6 +14,11 @@ export async function openDb(path) {
       create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.uid', true), '')::uuid $$;
       grant usage on schema public, auth to anon, authenticated, service_role;
       grant execute on function auth.uid() to anon, authenticated, service_role;
+      -- The parts of Supabase Storage that the course documents use. local_data stands in for the file itself.
+      create schema storage; grant usage on schema storage to authenticated;
+      create table storage.buckets (id text primary key, name text unique not null, public boolean default false, file_size_limit bigint, allowed_mime_types text[]);
+      create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets(id), name text, local_data text, unique (bucket_id, name));
+      alter table storage.objects enable row level security; grant select, insert, update, delete on storage.objects to authenticated;
       -- Supabase grants everything by default, so the migrations must take it away. Reproduce that here.
       alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
       alter default privileges in schema public grant all on functions to anon, authenticated, service_role;

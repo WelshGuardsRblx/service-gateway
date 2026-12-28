@@ -47,4 +47,9 @@ export async function seedDemo(d, hash) {
   await save('documents', { title: 'Officer handbook', reference: 'PUB-010', category: 'publication', body: 'Guidance for commissioned officers on running parades, writing orders and handling applications.', min_grade: 8 });
   await save('documents', { title: 'Section attack drills', reference: 'TRG-004', category: 'training', body: 'Preparation\nReaction to effective enemy fire\nLocating the enemy\nWinning the firefight\nThe assault\nReorganisation' });
   await save('links', { title: 'Roblox', url: 'https://www.roblox.com', description: 'Open Roblox to join the training server.' });
+  await as(adj, 'me'); await as(admin, 'assign_role', { p_user: adj, p_role: RO['Course Director'], p_unit: null });
+  await as(admin, 'set_course_pass_role', { p_course: c.LCC, p_role: RO.NCO });
+  const inDays = (n) => { const t = new Date(Date.now() + n * 864e5); t.setUTCHours(19, 0, 0, 0); return t.toISOString(); };
+  await as(adj, 'save_course_event', { p_id: null, p_course: c.LCC, p_starts_at: inDays(5), p_minutes: 90, p_location: 'Training server', p_places: 8, p_details: 'Bring a notebook. Section orders are assessed.', p_requirements: JSON.stringify([{ kind: 'rank', rank_id: R['Lance Corporal'] }, { kind: 'course', course_id: c.BTC }]) });
+  await as(adj, 'save_course_event', { p_id: null, p_course: c.DRV, p_starts_at: inDays(9), p_minutes: 60, p_location: 'Vehicle park', p_places: 4, p_requirements: JSON.stringify([{ kind: 'rank', rank_id: R.Corporal }, { kind: 'days_in_service', days: 90 }]) });
 }

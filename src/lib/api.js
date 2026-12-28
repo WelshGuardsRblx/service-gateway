@@ -13,6 +13,10 @@ const friendly = (e) => {
   if (/not-null/.test(m)) return 'Fill in all the required fields.';
   if (/Invalid login credentials/i.test(m)) return 'That email and password do not match.';
   if (/Failed to fetch|NetworkError/i.test(m)) return 'Could not reach the server. Check your connection.';
+  if (/Object not found/i.test(m)) return 'That document is no longer available.';
+  if (/exceeded the maximum allowed size/i.test(m)) return 'That file is too large. The limit is 10 MB.';
+  if (/mime type .* is not supported/i.test(m)) return 'Use a PDF, Word, Excel, PowerPoint, picture or text file.';
+  if (/row-level security/.test(m)) return 'You do not have permission to do that.';
   return m;
 };
 const fail = (e) => { throw new Error(friendly(e)); };
@@ -42,6 +46,30 @@ export async function roblox(action, input = {}) {
   if (error) { const b = await error.context?.json?.().catch(() => null); fail({ message: b?.error || 'The Roblox service could not be reached.' }); }
   return data;
 }
+// Documents attached to course events, kept in a private store.
+const TYPES = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', txt: 'text/plain', doc: 'application/msword', xls: 'application/vnd.ms-excel', ppt: 'application/vnd.ms-powerpoint',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' };
+export const files = {
+  accept: Object.keys(TYPES).map((t) => '.' + t).join(','),
+  /** Stores a file for an event and returns where it was put. */
+  async add(event, file) {
+    const ext = file.name.split('.').pop().toLowerCase(), type = TYPES[ext];
+    if (!type || !file.name.includes('.')) fail({ message: 'Use a PDF, Word, Excel, PowerPoint, picture or text file.' });
+    if (file.size > 10485760) fail({ message: 'That file is too large. The limit is 10 MB.' });
+    const path = `${event}/${crypto.randomUUID()}.${ext}`, body = new Blob([file], { type });
+    if (LOCAL) await local('upload', { path, data: await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(body); }) });
+    else { const { error } = await sb.storage.from('course-files').upload(path, body, { contentType: type }); if (error) fail(error); }
+    return path;
+  },
+  async remove(path) { if (LOCAL) return local('unupload', { path }); const { error } = await sb.storage.from('course-files').remove([path]); if (error) fail(error); },
+  /** Downloads a document, named after its title. */
+  async open(path, title) {
+    const name = title.replace(/[^\p{L}\p{N} ._()-]/gu, '') + '.' + path.split('.').pop(), a = document.createElement('a');
+    if (LOCAL) { a.href = (await local('download', { path })).url; a.download = name; }
+    else { const { data, error } = await sb.storage.from('course-files').createSignedUrl(path, 60, { download: name }); if (error) fail(error); a.href = data.signedUrl; }
+    document.body.append(a); a.click(); a.remove();
+  },
+};
 const redirectTo = () => location.origin + location.pathname;
 export const auth = {
   /** cb(signedIn, isPasswordRecovery) */
