@@ -3,13 +3,14 @@ import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { LogOut, Menu, X } from 'lucide-react';
 import { auth, configured, roblox, rpc, select } from './lib/api.js';
 import { App, Avatar, Form, Modal, Page, Panel, useApp } from './lib/ui.jsx';
+import { forgetBadges } from './lib/badges.jsx';
 import { AREAS, modules } from './modules/index.js';
 import { Onboarding, SignIn } from './Access.jsx';
 
 export default function Root() {
   const [signedIn, setSignedIn] = useState(null), [recovery, setRecovery] = useState(false), [me, setMe] = useState(null), [ref, setRef] = useState(null), [err, setErr] = useState('');
   const [toast, setToast] = useState(null), [dialog, setDialog] = useState(null);
-  useEffect(() => (configured ? auth.watch((s, r) => { if (!s) { sessionStorage.removeItem('sg-seen'); setMe(null); setRef(null); setDialog(null); } setSignedIn(s); setRecovery(r); }) : undefined), []);
+  useEffect(() => (configured ? auth.watch((s, r) => { if (!s) { sessionStorage.removeItem('sg-seen'); forgetBadges(); setMe(null); setRef(null); setDialog(null); } setSignedIn(s); setRecovery(r); }) : undefined), []);
   const reload = useCallback(async () => {
     try {
       if (!sessionStorage.getItem('sg-seen')) { await rpc('record_sign_in'); sessionStorage.setItem('sg-seen', '1'); }

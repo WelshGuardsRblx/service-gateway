@@ -305,6 +305,21 @@ test('repeat awards add clasps, up to five, only for medals that allow it', asyn
   await give(mc); await denied(give(mc), /already hold/);
   await denied(as(U.AlphaCO, 'edit_medal_award', { p_award: (await one('select id from medal_awards where personnel_id = $1 and medal_id = $2', [p, mc])).id, p_count: 1 }), /only be awarded once/);
 });
+test('course badges: optional, safe formats only, and kept out of the audit log', async () => {
+  const c = await save('courses', { code: 'BDG', name: 'Badge course' }), png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==';
+  const set = (u, image) => as(u, 'set_course_badge', { p_course: c, p_image: image });
+  await denied(set(U.AlphaCO, png), /permission/); await denied(set(U.AlphaPte, png), /permission/);
+  for (const bad of ['data:image/svg+xml;base64,PHN2Zz4=', 'https://example.com/a.png', 'data:text/html;base64,PGI+', 'data:image/png;base64,abc" onerror="x']) await denied(set(U.boss, bad), /PNG, JPG or WebP/);
+  await denied(set(U.boss, 'data:image/png;base64,' + 'A'.repeat(130000)), /too large/);
+  await set(U.boss, png); await set(U.boss, png.replace('png', 'webp'));
+  assert.equal((await d.select(U.AlphaPte, 'course_badges')).length, 1);
+  await denied(d.as('authenticated', U.AlphaPte, (tx) => tx.query('delete from course_badges')), /permission denied/);
+  assert.equal((await d.select(await newUser('nobadge'), 'course_badges')).length, 0);
+  assert.deepEqual((await d.db.query("select action from audit_log where entity = 'course_badges' order by id")).rows.map((r) => r.action), ['insert', 'update']);
+  assert.equal((await one("select count(*)::int n from audit_log l where l::text like '%base64%'")).n, 0);
+  await set(U.boss, null); assert.equal((await d.select(U.boss, 'course_badges')).length, 0);
+  await set(U.boss, png); await as(U.boss, 'delete_item', { p_table: 'courses', p_id: c }); assert.equal((await d.select(U.boss, 'course_badges')).length, 0);
+});
 test('every change is logged, the log cannot be altered, and codes stay out of it', async () => {
   const l = await one("select * from audit_log where entity = 'personnel' and action = 'update' and actor_name = 'AlphaAdmin' limit 1");
   assert.ok(l.old_data.rank_id !== l.new_data.rank_id);

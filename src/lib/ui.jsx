@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { X, Search } from 'lucide-react';
 import { rpc } from './api.js';
+import { Badge, shrink } from './badges.jsx';
 import { DEVICES, Ribbon, validRibbon } from './ribbon.jsx';
 
 export const MEDAL_GROUPS = { gallantry: 'Gallantry', order: 'Orders and decorations', campaign: 'Deployment medals', international: 'UN and NATO medals', service: 'Distinguished and special service', commemorative: 'Jubilee and coronation', long_service: 'Long service' };
@@ -74,6 +75,10 @@ function MedalPicker({ id, value, onChange }) {
 function DevicePicker({ id, value, medal, onChange }) {
   return <div className="devices" role="radiogroup">{Object.entries(DEVICES).map(([k, n]) => <label key={k} className={value === k ? 'on' : ''}><input type="radio" name={id} checked={value === k} onChange={() => onChange(k)} /><Ribbon medal={medal} device={k} width={120} label="" /><span>{n}</span></label>)}</div>;
 }
+function ImagePicker({ id, value, onChange }) {
+  const [err, setErr] = useState('');
+  return <div className="image-pick">{value && <Badge image={value} size={72} />}<div className="grow"><input id={id} type="file" accept="image/png,image/jpeg,image/webp" onChange={async (e) => { const f = e.target.files[0]; if (!f) return; setErr(''); try { onChange(await shrink(f)); } catch (x) { setErr(x.message); e.target.value = ''; } }} />{value && <button type="button" className="link" onClick={() => { onChange(null); document.getElementById(id).value = ''; }}>Remove picture</button>}{err && <p className="help late" role="alert">{err}</p>}</div></div>;
+}
 let uid = 0;
 export function Field({ f, value, onChange, all }) {
   const { ref } = useApp() || {};
@@ -85,6 +90,7 @@ export function Field({ f, value, onChange, all }) {
   return (<div className="field"><label htmlFor={id}>{f.label}{!f.required && <span className="muted"> (optional)</span>}</label>
     {f.type === 'textarea' ? <textarea rows={f.rows || 4} maxLength={f.max} {...p} />
       : f.type === 'select' ? <select {...p}><option value="">{f.empty || 'Choose…'}</option>{f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+      : f.type === 'image' ? <ImagePicker id={id} value={value} onChange={onChange} />
       : f.type === 'medal' ? <MedalPicker id={id} value={value} onChange={onChange} />
       : f.type === 'ribbon' ? <><input type="text" {...p} />{validRibbon(value) ? <Ribbon medal={{ name: 'Preview', ribbon: value }} width={150} /> : value && <p className="help late">Not a valid ribbon yet.</p>}</>
       : f.type === 'person' ? <PersonPicker id={id} value={value} label={f.personLabel} onChange={onChange} />
