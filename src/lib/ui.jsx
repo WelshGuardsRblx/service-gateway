@@ -78,6 +78,7 @@ let uid = 0;
 export function Field({ f, value, onChange, all }) {
   const { ref } = useApp() || {};
   const [id] = useState(() => `f${++uid}`); const p = { id, required: f.required, value: value ?? '', onChange: (e) => onChange(e.target.value), 'aria-describedby': f.help ? id + 'h' : undefined };
+  if (f.type === 'info') return <p className="alert">{f.label}</p>;
   if (f.type === 'checkbox') return <div className="field check"><input id={id} type="checkbox" checked={Boolean(value)} onChange={(e) => onChange(e.target.checked)} /><label htmlFor={id}>{f.label}</label></div>;
   if (f.type === 'checks') return <fieldset className="field"><legend>{f.label}</legend>{f.options.map((o) => <div className="check" key={o.value}><input id={id + o.value} type="checkbox" checked={(value || []).includes(o.value)} onChange={(e) => onChange(e.target.checked ? [...(value || []), o.value] : value.filter((x) => x !== o.value))} /><label htmlFor={id + o.value}>{o.label}</label></div>)}</fieldset>;
   if (f.type === 'device') return <fieldset className="field"><legend>{f.label}</legend><DevicePicker id={id} value={value} medal={f.medal || ref.medals.find((m) => m.id === Number(all.p_medal))} onChange={onChange} /></fieldset>;
@@ -97,7 +98,7 @@ export function Form({ fields, initial = {}, submit = 'Save', danger, onSubmit, 
   const shown = fields.filter((f) => !f.when || f.when(v));
   async function go(e) {
     e.preventDefault(); setBusy(true); setErr('');
-    const out = {}; for (const f of fields) { const x = shown.includes(f) ? v[f.name] : ''; out[f.name] = f.type === 'checkbox' || f.type === 'checks' ? x || (f.type === 'checks' ? [] : false) : x === '' || x === null ? (f.blank ?? null) : f.number || f.type === 'number' ? Number(x) : typeof x === 'string' ? x.trim() : x; }
+    const out = {}; for (const f of fields.filter((x) => x.type !== 'info')) { const x = shown.includes(f) ? v[f.name] : ''; out[f.name] = f.type === 'checkbox' || f.type === 'checks' ? x || (f.type === 'checks' ? [] : false) : x === '' || x === null ? (f.blank ?? null) : f.number || f.type === 'number' ? Number(x) : typeof x === 'string' ? x.trim() : x; }
     try { await onSubmit(out); } catch (x) { setErr(x.message); } finally { setBusy(false); }
   }
   return (<form onSubmit={go}>{shown.map((f) => <Field key={f.name} f={f} value={v[f.name]} all={v} onChange={(x) => set((o) => ({ ...o, [f.name]: x }))} />)}{children}

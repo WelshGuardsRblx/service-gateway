@@ -293,6 +293,18 @@ test('medals: permission, scope, ribbon types and catalogue rules', async () => 
   await as(U.boss, 'delete_person', { p_id: id, p_confirm: 'Medalman', p_reason: 'Asked' });
   assert.equal((await one("select count(*)::int n from audit_log l where l::text ilike '%medalman%' or l::text ilike '%Outstanding leadership%'")).n, 0);
 });
+test('repeat awards add clasps, up to five, only for medals that allow it', async () => {
+  const m = async (n) => (await one('select id from medals where name = $1', [n])).id, ls = await m('Long Service and Good Conduct Medal (Military)'), mc = await m('Military Cross');
+  const p = await as(U.boss, 'create_personnel', { p_roblox_id: 810001, p_username: 'Longserver', p_rank: R.Private, p_unit: A }), row = () => one('select id, clasp_count c from medal_awards where personnel_id = $1 and medal_id = $2', [p, ls]);
+  const give = (medal, x = {}) => as(U.AlphaCO, 'award_medal', { p_id: p, p_medal: medal, ...x });
+  await denied(give(ls, { p_count: 6 }), /between 0 and 5/); await denied(give(mc, { p_count: 1 }), /only be awarded once/);
+  await give(ls); assert.equal((await row()).c, 0); await give(ls); await give(ls); assert.equal((await row()).c, 2);
+  await as(U.AlphaCO, 'edit_medal_award', { p_award: (await row()).id }); assert.equal((await row()).c, 2);
+  await as(U.AlphaCO, 'edit_medal_award', { p_award: (await row()).id, p_count: 5 }); await denied(give(ls), /most clasps/);
+  await denied(as(U.AlphaAdmin, 'edit_medal_award', { p_award: (await row()).id, p_count: 1 }), /not found/);
+  await give(mc); await denied(give(mc), /already hold/);
+  await denied(as(U.AlphaCO, 'edit_medal_award', { p_award: (await one('select id from medal_awards where personnel_id = $1 and medal_id = $2', [p, mc])).id, p_count: 1 }), /only be awarded once/);
+});
 test('every change is logged, the log cannot be altered, and codes stay out of it', async () => {
   const l = await one("select * from audit_log where entity = 'personnel' and action = 'update' and actor_name = 'AlphaAdmin' limit 1");
   assert.ok(l.old_data.rank_id !== l.new_data.rank_id);
