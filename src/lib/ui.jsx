@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Plus, X, Search } from 'lucide-react';
-import { rpc } from './api.js';
+import { pictures, rpc } from './api.js';
 import { Badge, shrink } from './badges.jsx';
 import { DEVICES, Ribbon, validRibbon } from './ribbon.jsx';
 
@@ -79,6 +79,12 @@ function ImagePicker({ id, value, onChange }) {
   const [err, setErr] = useState('');
   return <div className="image-pick">{value && <Badge image={value} size={72} />}<div className="grow"><input id={id} type="file" accept="image/png,image/jpeg,image/webp" onChange={async (e) => { const f = e.target.files[0]; if (!f) return; setErr(''); try { onChange(await shrink(f)); } catch (x) { setErr(x.message); e.target.value = ''; } }} />{value && <button type="button" className="link" onClick={() => { onChange(null); document.getElementById(id).value = ''; }}>Remove picture</button>}{err && <p className="help late" role="alert">{err}</p>}</div></div>;
 }
+/** A wide picture. The value is a new file, the address of one already stored, or null. */
+function PhotoPicker({ id, value, onChange }) {
+  const [url, setUrl] = useState(null);
+  useEffect(() => { if (!(value instanceof File)) { setUrl(value ? pictures.url(value) : null); return undefined; } const u = URL.createObjectURL(value); setUrl(u); return () => URL.revokeObjectURL(u); }, [value]);
+  return <div className="photo-pick">{url && <img src={url} alt="Chosen picture" />}<input id={id} type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => { if (e.target.files[0]) onChange(e.target.files[0]); }} />{value && <button type="button" className="link" onClick={() => { onChange(null); document.getElementById(id).value = ''; }}>Remove picture</button>}</div>;
+}
 const NEEDS = { course: 'Holds a qualification', rank: 'Minimum rank', days_in_rank: 'Days in current rank', days_in_service: 'Days of service' };
 function Requirements({ value, onChange }) {
   const { ref } = useApp(), rows = value || [], set = (i, r) => onChange(rows.map((x, n) => (n === i ? r : x)));
@@ -102,6 +108,7 @@ export function Field({ f, value, onChange, all }) {
     {f.type === 'textarea' ? <textarea rows={f.rows || 4} maxLength={f.max} {...p} />
       : f.type === 'select' ? <select {...p}><option value="">{f.empty || 'Choose…'}</option>{f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
       : f.type === 'image' ? <ImagePicker id={id} value={value} onChange={onChange} />
+      : f.type === 'photo' ? <PhotoPicker id={id} value={value} onChange={onChange} />
       : f.type === 'medal' ? <MedalPicker id={id} value={value} onChange={onChange} />
       : f.type === 'ribbon' ? <><input type="text" {...p} />{validRibbon(value) ? <Ribbon medal={{ name: 'Preview', ribbon: value }} width={150} /> : value && <p className="help late">Not a valid ribbon yet.</p>}</>
       : f.type === 'person' ? <PersonPicker id={id} value={value} label={f.personLabel} onChange={onChange} />

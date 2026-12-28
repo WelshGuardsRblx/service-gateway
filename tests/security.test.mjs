@@ -355,7 +355,7 @@ test('course events: pre-requisites deny automatically, directors decide, passin
   await denied(decide('Director', b.id, 'approve'), /not waiting/);
   for (const k of ['Trainee', 'Trainee2']) await as(U.boss, 'award_training', { p_id: P[k], p_course: basic });
   assert.equal(await book('Trainee', e), 'pending'); assert.equal(await book('Trainee2', e), 'pending'); await denied(book('Trainee', e), /already booked/);
-  await denied(book('Director', e), /directing/);
+  await denied(book('Director', e), /running this/);
 
   // members see only their own booking
   assert.equal((await d.select(U.Trainee, 'course_bookings', { eq: { event_id: e } })).length, 1); assert.equal((await ev('Trainee', e)).bookings, null);
@@ -419,6 +419,36 @@ test('course documents: only the director adds them, and restricted ones need a 
   await d.as('authenticated', U.Trainee, (tx) => tx.query('delete from storage.objects')); assert.equal(await sees(U.OtherDir), 2);
   await denied(as(U.Trainee, 'remove_course_file', { p_id: 1 }), /permission/);
   const f = (await d.select(U.OtherDir, 'course_files', { order: 'id' }))[0]; assert.equal(await as(U.OtherDir, 'remove_course_file', { p_id: f.id }), f.path); assert.equal(await sees(U.Trainee), 1);
+});
+test('calendar events: who can post, booking types, pictures and dates', async () => {
+  await as(U.boss, 'assign_role', { p_user: U.Director, p_role: await id('roles', 'Course Director') });
+  const day = (n) => new Date(Date.now() + n * 864e5).toISOString(), post = (u, o = {}) => as(u, 'save_course_event', { p_id: null, p_title: 'Drill night', p_category: 'training', p_starts_at: day(3), p_booking: 'none', ...o });
+  // the unit rule, and course directors cannot post ordinary events
+  for (const u of [U.AlphaPte, U.Director]) await denied(post(u, { p_unit: A }), /permission/);
+  await denied(post(U.AlphaAdmin), /units you manage/); await denied(post(U.AlphaAdmin, { p_unit: B }), /units you manage/); await denied(post(U.HQMan, { p_title: ' ' }), /name/); await denied(post(U.HQMan, { p_category: 'rubbish' }), /check constraint/);
+  const e = await post(U.AlphaAdmin, { p_unit: A1 }), own = await pid(U.AlphaAdmin);
+  assert.equal((await as(U.Trainee2, 'course_event', { p_id: e })).unit, 'Alpha One');
+  await denied(as(U.AlphaAdmin, 'save_course_event', { p_id: e, p_title: 'Drill night', p_category: 'training', p_starts_at: day(3), p_unit: null }), /units you manage/);
+  await denied(as(U.HQMan, 'save_course_event', { p_id: e, p_course: await id('courses', 'Event basic'), p_starts_at: day(3) }), /cannot be turned/); await denied(post(U.AlphaAdmin, { p_unit: A1, p_director: await pid(U.Director) }), /permission to run events/);
+  // booking types
+  const book = (u, x) => as(u, 'book_course', { p_event: x }); await denied(book(U.Trainee2, e), /do not need to book/);
+  const auto = await post(U.AlphaAdmin, { p_unit: A, p_booking: 'automatic', p_places: 1, p_requirements: JSON.stringify([{ kind: 'rank', rank_id: R.Sergeant }]) });
+  assert.equal(await book(U.Trainee2, auto), 'denied'); assert.equal(await book(U.HQMan, auto), 'approved'); await denied(book(U.Director, auto), /Every place/);
+  await d.db.query("update course_events set starts_at = now() - interval '1 hour' where id = $1", [auto]);
+  await denied(as(U.AlphaAdmin, 'set_course_result', { p_id: (await one("select id from course_bookings where event_id = $1 and status = 'approved'", [auto])).id, p_result: 'passed' }), /Only courses/);
+  // dates: a long event shows on every day it touches
+  const long = await post(U.HQMan, { p_title: 'Long exercise', p_starts_at: day(40), p_minutes: 2880 }), range = async (a, b, t = null) => (await as(U.Trainee2, 'list_course_events', { p_when: 'range', p_type: t, p_from: day(a), p_to: day(b) })).map((x) => x.id);
+  assert.deepEqual(await range(41, 41.5), [long]); assert.deepEqual(await range(43, 45), []); assert.deepEqual(await range(41, 41.5, 'course'), []); assert.ok((await range(0, 10, 'event')).includes(e));
+  assert.ok((await as(U.Trainee2, 'list_course_events', { p_when: 'past' })).some((x) => x.id === auto));
+  // pictures
+  const put = (u, path, bucket = 'event-images') => d.as('authenticated', u, (tx) => tx.query('insert into storage.objects (bucket_id, name) values ($1, $2)', [bucket, path])), img = (u, x, path) => as(u, 'set_event_image', { p_event: x, p_path: path });
+  for (const u of [U.Trainee2, U.Director]) await denied(put(u, `${e}/x.jpg`), /row-level security/); await denied(put(U.AlphaAdmin, `${long}/x.jpg`), /row-level security/);
+  await denied(img(U.AlphaAdmin, e, `${e}/x.jpg`), /did not finish/); await put(U.AlphaAdmin, `${e}/x.jpg`); await denied(img(U.Trainee2, e, `${e}/x.jpg`), /permission/);
+  assert.equal(await img(U.AlphaAdmin, e, `${e}/x.jpg`), null); assert.equal(await img(U.HQMan, long, `${e}/x.jpg`), null);
+  assert.equal(await img(U.AlphaAdmin, e, null), null, 'still used by the copy'); assert.equal(await img(U.HQMan, long, null), `${e}/x.jpg`);
+  // losing the permission ends control
+  assert.equal((await as(U.AlphaAdmin, 'course_event', { p_id: e })).runs, true); assert.equal((await as(U.AlphaAdmin, 'course_event', { p_id: e })).director_id, own);
+  await d.db.query("delete from role_permissions where permission = 'events.manage' and role_id = $1", [ROLE['Regimental Administrator']]); await denied(as(U.AlphaAdmin, 'cancel_course_event', { p_id: e, p_reason: 'no longer' }), /permission/);
 });
 test('every change is logged, the log cannot be altered, and codes stay out of it', async () => {
   const l = await one("select * from audit_log where entity = 'personnel' and action = 'update' and actor_name = 'AlphaAdmin' limit 1");

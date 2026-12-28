@@ -49,6 +49,23 @@ export async function roblox(action, input = {}) {
 // Documents attached to course events, kept in a private store.
 const TYPES = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', txt: 'text/plain', doc: 'application/msword', xls: 'application/vnd.ms-excel', ppt: 'application/vnd.ms-powerpoint',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' };
+async function put(bucket, path, body) {
+  if (LOCAL) return local('upload', { bucket, path, data: await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(body); }) });
+  const { error } = await sb.storage.from(bucket).upload(path, body, { contentType: body.type, cacheControl: '31536000' }); if (error) fail(error);
+}
+async function drop(bucket, path) { if (LOCAL) return local('unupload', { bucket, path }); const { error } = await sb.storage.from(bucket).remove([path]); if (error) fail(error); }
+/** Pictures for the top of event cards. */
+export const pictures = {
+  url: (path) => (LOCAL ? '/local-api/image/' + path : sb.storage.from('event-images').getPublicUrl(path).data.publicUrl),
+  /** Shrinks a chosen picture to card size, stores it and returns where it was put. */
+  async add(event, file) {
+    let bmp; try { bmp = await createImageBitmap(file); } catch { fail({ message: 'That picture could not be opened. Use a PNG, JPG or WebP.' }); }
+    const k = Math.min(1, 1000 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = 'high'; x.drawImage(bmp, 0, 0, c.width, c.height);
+    const body = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.82)), path = `${event}/${crypto.randomUUID()}.jpg`; await put('event-images', path, body); return path;
+  },
+  remove: (path) => drop('event-images', path),
+};
 export const files = {
   accept: Object.keys(TYPES).map((t) => '.' + t).join(','),
   /** Stores a file for an event and returns where it was put. */
@@ -57,11 +74,10 @@ export const files = {
     if (!type || !file.name.includes('.')) fail({ message: 'Use a PDF, Word, Excel, PowerPoint, picture or text file.' });
     if (file.size > 10485760) fail({ message: 'That file is too large. The limit is 10 MB.' });
     const path = `${event}/${crypto.randomUUID()}.${ext}`, body = new Blob([file], { type });
-    if (LOCAL) await local('upload', { path, data: await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(body); }) });
-    else { const { error } = await sb.storage.from('course-files').upload(path, body, { contentType: type }); if (error) fail(error); }
+    await put('course-files', path, body);
     return path;
   },
-  async remove(path) { if (LOCAL) return local('unupload', { path }); const { error } = await sb.storage.from('course-files').remove([path]); if (error) fail(error); },
+  remove: (path) => drop('course-files', path),
   /** Downloads a document, named after its title. */
   async open(path, title) {
     const name = title.replace(/[^\p{L}\p{N} ._()-]/gu, '') + '.' + path.split('.').pop(), a = document.createElement('a');

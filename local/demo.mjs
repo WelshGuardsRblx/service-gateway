@@ -52,4 +52,8 @@ export async function seedDemo(d, hash) {
   const inDays = (n) => { const t = new Date(Date.now() + n * 864e5); t.setUTCHours(19, 0, 0, 0); return t.toISOString(); };
   await as(adj, 'save_course_event', { p_id: null, p_course: c.LCC, p_starts_at: inDays(5), p_minutes: 90, p_location: 'Training server', p_places: 8, p_details: 'Bring a notebook. Section orders are assessed.', p_requirements: JSON.stringify([{ kind: 'rank', rank_id: R['Lance Corporal'] }, { kind: 'course', course_id: c.BTC }]) });
   await as(adj, 'save_course_event', { p_id: null, p_course: c.DRV, p_starts_at: inDays(9), p_minutes: 60, p_location: 'Vehicle park', p_places: 4, p_requirements: JSON.stringify([{ kind: 'rank', rank_id: R.Corporal }, { kind: 'days_in_service', days: 90 }]) });
+  const post = (u, o) => as(u, 'save_course_event', { p_id: null, p_booking: 'none', ...o });
+  await post(admin, { p_title: 'Regimental training night', p_category: 'training', p_starts_at: inDays(5), p_minutes: 120, p_location: 'Training server', p_details: 'Section attacks, then a debrief. All ranks.' });
+  await post(adj, { p_title: 'Commanding Officer’s parade', p_category: 'parade', p_starts_at: inDays(2), p_minutes: 60, p_unit: kr, p_booking: 'automatic', p_places: 30 });
+  await post(admin, { p_title: 'Exercise Winter Shield', p_category: 'operation', p_starts_at: inDays(7), p_minutes: 2880, p_details: 'A two-day exercise for the whole organisation.' });
 }
