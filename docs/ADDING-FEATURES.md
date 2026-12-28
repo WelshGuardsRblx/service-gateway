@@ -17,7 +17,6 @@ A feature is a database migration plus a page.
 
 | Feature | Where it fits |
 |---|---|
-| Awards and honours | Same shape as `training_records`, plus `app.event()` for the history |
 | Disciplinary records | New table with its own, tighter permission. Do not reuse `personnel.view` |
 | Leave of absence | A new application type, or its own table if it needs start and end dates |
 | Service certificates | A printable page built from `useRecord()` |

@@ -14,7 +14,7 @@ export default function Root() {
     try {
       if (!sessionStorage.getItem('sg-seen')) { await rpc('record_sign_in'); sessionStorage.setItem('sg-seen', '1'); }
       const m = await rpc('me');
-      if (m.account?.status === 'approved') { const [units, ranks, appointments, courses] = await Promise.all([select('units', { order: 'name' }), select('ranks', { order: 'grade' }), select('appointments', { order: 'seniority', desc: true }), select('courses', { order: 'name' })]); setRef({ units, ranks, appointments, courses }); }
+      if (m.account?.status === 'approved') { const [units, ranks, appointments, courses, medals] = await Promise.all([select('units', { order: 'name' }), select('ranks', { order: 'grade' }), select('appointments', { order: 'seniority', desc: true }), select('courses', { order: 'name' }), select('medals', { order: 'sort' })]); setRef({ units, ranks, appointments, courses, medals }); }
       setMe(m); setErr(''); document.title = m.settings.site_name;
     } catch (e) { setErr(e.message); }
   }, []);

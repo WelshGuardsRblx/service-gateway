@@ -76,7 +76,7 @@ It works once only. After that, assign roles from **Accounts and access**. Give 
 | Member | Own record, applications and MODNET |
 | NCO | View their unit, record training |
 | Regimental Administrator | Create and edit records, promote up to WO1, transfers, applications |
-| Regimental Command | The above up to Major, plus discharges, roles, unit notices and audit log |
+| Regimental Command | The above up to Major, plus medals, discharges, roles, unit notices and audit log |
 | Headquarters | Everything except system settings and roles |
 | System Administrator | Everything |
 

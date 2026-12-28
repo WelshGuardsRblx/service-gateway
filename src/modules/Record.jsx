@@ -1,16 +1,24 @@
 import { Link } from 'react-router-dom';
 import { Check, Circle } from 'lucide-react';
 import { rpc, select } from '../lib/api.js';
+import { DEVICES, Rack, Ribbon } from '../lib/ribbon.jsx';
 import { Avatar, Empty, Facts, Load, Page, Panel, Status, cap, date, serviceLength, useApp, useData } from '../lib/ui.jsx';
 
 export const NoRecord = () => <div className="alert">You do not have a personnel record yet. <Link to="/applications">Apply to enlist</Link> to get started.</div>;
 export const useRecord = (id) => useData(async () => {
   if (!id) return null;
-  const [p, events, training, progress] = await Promise.all([select('personnel_view', { eq: { id } }), select('service_events', { eq: { personnel_id: id }, order: 'effective_on', desc: true }), select('training_records', { eq: { personnel_id: id }, order: 'awarded_on', desc: true }), rpc('progression', { p_id: Number(id) })]);
-  return p[0] ? { p: p[0], events: events.sort((a, b) => String(b.effective_on).localeCompare(String(a.effective_on)) || b.id - a.id), training, progress } : null;
+  const [p, events, training, progress, awards] = await Promise.all([select('personnel_view', { eq: { id } }), select('service_events', { eq: { personnel_id: id }, order: 'effective_on', desc: true }), select('training_records', { eq: { personnel_id: id }, order: 'awarded_on', desc: true }), rpc('progression', { p_id: Number(id) }), select('medal_awards', { eq: { personnel_id: id } })]);
+  return p[0] ? { p: p[0], events: events.sort((a, b) => String(b.effective_on).localeCompare(String(a.effective_on)) || b.id - a.id), training, progress, awards } : null;
 }, [id]);
 
-export const Banner = ({ p, children }) => (<div className="banner"><Avatar src={p.avatar_url} name={p.roblox_username} size={76} /><div><h2>{p.rank_name} {p.roblox_username}</h2><p>{[p.appointment_name, p.unit_name].filter(Boolean).join(', ')}</p><Status value={p.status} /></div><div className="num"><span>Service number</span><strong>{p.service_number}</strong></div>{children}</div>);
+/** Letters after the name, most senior first. */
+export const letters = (awards, medals) => [...new Set(medals.filter((m) => m.postnominal && awards.some((a) => a.medal_id === m.id)).map((m) => m.postnominal))].join(' ');
+export function Honours({ awards, action }) {
+  const { ref } = useApp(), rows = awards.map((a) => ({ ...a, medal: ref.medals.find((m) => m.id === a.medal_id) })).filter((a) => a.medal).sort((a, b) => a.medal.sort - b.medal.sort);
+  return <Panel title="Honours and medals" flush={rows.length > 0}>{rows.length ? <><Rack awards={awards} medals={ref.medals} /><ul className="honours">{rows.map((a) => <li key={a.id}><Ribbon medal={a.medal} device={a.device} width={96} label="" /><div className="grow"><strong>{a.medal.name}</strong>{a.medal.postnominal && <span className="tag">{a.medal.postnominal}</span>}{a.device !== 'none' && <p>{DEVICES[a.device]}</p>}{a.clasps && <p>Clasp: {a.clasps}</p>}{a.citation && <p className="prewrap muted">{a.citation}</p>}</div><span className="muted">{date(a.awarded_on)}</span>{action && <span className="right">{action(a)}</span>}</li>)}</ul></> : <Empty>No medals awarded yet.</Empty>}</Panel>;
+}
+
+export const Banner = ({ p, post, children }) => (<div className="banner"><Avatar src={p.avatar_url} name={p.roblox_username} size={76} /><div><h2>{p.rank_name} {p.roblox_username}{post && <span className="post"> {post}</span>}</h2><p>{[p.appointment_name, p.unit_name].filter(Boolean).join(', ')}</p><Status value={p.status} /></div><div className="num"><span>Service number</span><strong>{p.service_number}</strong></div>{children}</div>);
 export function Details({ p }) {
   const { ref } = useApp(), up = []; for (let u = ref.units.find((x) => x.id === p.unit_id); u; u = ref.units.find((x) => x.id === u.parent_id)) up.unshift(u);
   const of = (...k) => up.filter((u) => k.includes(u.kind)).map((u) => u.name).join(', ') || undefined;
@@ -24,7 +32,8 @@ export function Training({ rows, action }) {
 export const Progress = ({ progress }) => (<Panel title={progress.next ? `Towards ${progress.next.name}` : 'Progression'}>{!progress.next ? <Empty>This is the highest rank.</Empty> : progress.requirements.length ? <><p>{progress.requirements.filter((r) => r.met).length} of {progress.requirements.length} requirements met.</p><ul className="reqs">{progress.requirements.map((r) => <li key={r.label} className={r.met ? 'met' : ''}>{r.met ? <Check size={18} aria-label="Met" /> : <Circle size={18} aria-label="Outstanding" />}<span>{r.label}</span>{!r.met && r.needed && <span className="muted">{r.done} of {r.needed}</span>}</li>)}</ul></> : <Empty>No set requirements for {progress.next.name}. Promotion is at your chain of command’s discretion.</Empty>}</Panel>);
 
 const Mine = ({ title, intro, children }) => { const { me } = useApp(), r = useRecord(me.account.personnel_id); return <Page title={title} intro={intro}><Load from={r}>{(d) => (d ? children(d) : <NoRecord />)}</Load></Page>; };
-export const MyRecord = () => <Mine title="My Record">{(d) => <><Banner p={d.p} /><Details p={d.p} /><History events={d.events} /><p className="muted">Something wrong? <Link to="/applications">Request an amendment</Link>.</p></>}</Mine>;
+const MyBanner = ({ d }) => { const { ref } = useApp(); return <Banner p={d.p} post={letters(d.awards, ref.medals)} />; };
+export const MyRecord = () => <Mine title="My Record">{(d) => <><MyBanner d={d} /><Details p={d.p} /><Honours awards={d.awards} /><History events={d.events} /><p className="muted">Something wrong? <Link to="/applications">Request an amendment</Link>.</p></>}</Mine>;
 export const MyCareer = () => <Mine title="My Career" intro="Your next rank, and how you got here.">{(d) => <><Progress progress={d.progress} /><History title="Promotions, postings and appointments" events={d.events} kinds={['enlistment', 'promotion', 'demotion', 'transfer', 'appointment', 'discharge', 'reinstatement']} /></>}</Mine>;
 export function MyTraining() {
   const { ref } = useApp();

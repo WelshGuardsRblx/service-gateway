@@ -261,6 +261,38 @@ test('service numbers: right format, never repeated, and roll over to the next b
   await denied(d.as('authenticated', U.AlphaPte, (tx) => tx.query('select * from issued_service_numbers')), /permission denied/);
   await denied(save('settings', { service_number_prefix: 'AB' }, 1), /check/);
 });
+test('medals: permission, scope, ribbon types and catalogue rules', async () => {
+  const M = Object.fromEntries((await d.db.query('select name, id from medals')).rows.map((m) => [m.name, m.id]));
+  const x = await register('Medalman'); const id = await as(U.boss, 'create_personnel', { p_roblox_id: idOf('Medalman'), p_username: 'Medalman', p_rank: R.Private, p_unit: A });
+  await as(U.boss, 'review_account', { p_user: x, p_decision: 'approve' });
+  const osm = M['Operational Service Medal for Afghanistan'], mc = M['Military Cross'];
+  await denied(as(x, 'award_medal', { p_id: id, p_medal: mc }), /not found/);
+  await denied(as(U.AlphaAdmin, 'award_medal', { p_id: id, p_medal: mc }), /not found/);
+  await denied(as(U.AlphaCO, 'award_medal', { p_id: await pid(U.AlphaCO), p_medal: mc }), /not found|own record/);
+  await as(U.AlphaCO, 'award_medal', { p_id: id, p_medal: osm, p_device: 'mention', p_clasps: 'AFGHANISTAN' });
+  await as(U.AlphaCO, 'award_medal', { p_id: id, p_medal: mc, p_citation: 'Outstanding leadership' });
+  await denied(as(U.AlphaCO, 'award_medal', { p_id: id, p_medal: osm }), /already hold/);
+  await denied(as(U.AlphaCO, 'award_medal', { p_id: id, p_medal: M['George Medal'], p_device: 'bravery' }), /Only deployment/);
+  await denied(as(U.AlphaCO, 'award_medal', { p_id: id, p_medal: M['George Medal'], p_date: '2999-01-01' }), /future/);
+  assert.equal((await d.select(x, 'medal_awards')).length, 2);
+  await as(U.boss, 'award_medal', { p_id: id, p_medal: M['UN Force in Cyprus Medal (UNFICYP)'], p_device: 'bravery' });
+  assert.equal((await one("select count(*)::int n from medals where category = 'international'")).n, 34);
+  const seen = await d.select(U.BravoPte, 'medal_awards'); assert.equal(seen.length, 0);
+  const a = await one('select id from medal_awards where medal_id = $1 and personnel_id = $2', [osm, id]);
+  await denied(as(x, 'edit_medal_award', { p_award: a.id, p_device: 'bravery' }), /not found/);
+  await as(U.AlphaCO, 'edit_medal_award', { p_award: a.id, p_device: 'bravery', p_clasps: '' });
+  assert.equal((await one('select device from medal_awards where id = $1', [a.id])).device, 'bravery');
+  await denied(as(U.AlphaCO, 'remove_medal', { p_award: a.id, p_reason: '' }), /reason/);
+  await as(U.AlphaCO, 'remove_medal', { p_award: a.id, p_reason: 'Wrong person' });
+  await denied(d.as('authenticated', x, (tx) => tx.query('delete from medal_awards')), /permission denied/);
+  await denied(save('medals', { name: 'Bad', category: 'campaign', ribbon: '<script>' }), /check/);
+  await denied(as(U.AlphaCO, 'save_item', { p_table: 'medals', p_id: null, p_data: { name: 'Mine', category: 'campaign', ribbon: 'ffffff:1' } }), /permission/);
+  await save('medals', { name: 'Group Medal', category: 'campaign', ribbon: '16213f:10 b3202c:5' });
+  await denied(as(U.boss, 'delete_item', { p_table: 'medals', p_id: mc }), /still in use/);
+  await as(U.boss, 'discharge', { p_id: id, p_date: null, p_reason: 'Left' });
+  await as(U.boss, 'delete_person', { p_id: id, p_confirm: 'Medalman', p_reason: 'Asked' });
+  assert.equal((await one("select count(*)::int n from audit_log l where l::text ilike '%medalman%' or l::text ilike '%Outstanding leadership%'")).n, 0);
+});
 test('every change is logged, the log cannot be altered, and codes stay out of it', async () => {
   const l = await one("select * from audit_log where entity = 'personnel' and action = 'update' and actor_name = 'AlphaAdmin' limit 1");
   assert.ok(l.old_data.rank_id !== l.new_data.rank_id);

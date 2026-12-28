@@ -1,6 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { X, Search } from 'lucide-react';
 import { rpc } from './api.js';
+import { DEVICES, Ribbon, validRibbon } from './ribbon.jsx';
+
+export const MEDAL_GROUPS = { gallantry: 'Gallantry', order: 'Orders and decorations', campaign: 'Deployment medals', international: 'UN and NATO medals', service: 'Distinguished and special service', commemorative: 'Jubilee and coronation', long_service: 'Long service' };
 
 export const App = createContext(null);
 export const useApp = () => useContext(App);
@@ -62,14 +65,27 @@ function PersonPicker({ id, value, label, onChange }) {
   if (value) return <div className="picked"><span>{name || `Record ${value}`}</span><button type="button" className="link" onClick={() => { onChange(null); setQ(''); }}>Change</button></div>;
   return <div><input id={id} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type a Roblox username" autoComplete="off" />{r.data?.rows.map((p) => <button type="button" className="pick" key={p.id} onClick={() => { setName(`${p.rank_abbr} ${p.roblox_username}`); onChange(p.id); }}>{p.rank_abbr} {p.roblox_username} <span className="muted">{p.unit_name}</span></button>)}{dq.length > 1 && r.data?.rows.length === 0 && !r.loading && <p className="help">Nobody found.</p>}</div>;
 }
+function MedalPicker({ id, value, onChange }) {
+  const { ref } = useApp(), [q, setQ] = useState(''), chosen = ref.medals.find((m) => m.id === Number(value));
+  if (chosen) return <div className="picked"><span className="cell"><Ribbon medal={chosen} width={64} label="" />{chosen.name}</span><button type="button" className="link" onClick={() => onChange(null)}>Change</button></div>;
+  const hit = ref.medals.filter((m) => `${m.name} ${m.postnominal}`.toLowerCase().includes(q.trim().toLowerCase()));
+  return <div><input id={id} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or letters, such as MC" autoComplete="off" required onInvalid={(e) => e.target.setCustomValidity('Choose a medal from the list.')} onInput={(e) => e.target.setCustomValidity('')} /><div className="medal-list">{Object.entries(MEDAL_GROUPS).map(([k, n]) => { const l = hit.filter((m) => m.category === k); return l.length > 0 && <div key={k}><p>{n}</p>{l.map((m) => <button type="button" key={m.id} className="pick cell" onClick={() => onChange(m.id)}><Ribbon medal={m} width={64} label="" />{m.name}{m.postnominal && <span className="muted">{m.postnominal}</span>}</button>)}</div>; })}{hit.length === 0 && <p>No medals match.</p>}</div></div>;
+}
+function DevicePicker({ id, value, medal, onChange }) {
+  return <div className="devices" role="radiogroup">{Object.entries(DEVICES).map(([k, n]) => <label key={k} className={value === k ? 'on' : ''}><input type="radio" name={id} checked={value === k} onChange={() => onChange(k)} /><Ribbon medal={medal} device={k} width={120} label="" /><span>{n}</span></label>)}</div>;
+}
 let uid = 0;
-export function Field({ f, value, onChange }) {
+export function Field({ f, value, onChange, all }) {
+  const { ref } = useApp() || {};
   const [id] = useState(() => `f${++uid}`); const p = { id, required: f.required, value: value ?? '', onChange: (e) => onChange(e.target.value), 'aria-describedby': f.help ? id + 'h' : undefined };
   if (f.type === 'checkbox') return <div className="field check"><input id={id} type="checkbox" checked={Boolean(value)} onChange={(e) => onChange(e.target.checked)} /><label htmlFor={id}>{f.label}</label></div>;
   if (f.type === 'checks') return <fieldset className="field"><legend>{f.label}</legend>{f.options.map((o) => <div className="check" key={o.value}><input id={id + o.value} type="checkbox" checked={(value || []).includes(o.value)} onChange={(e) => onChange(e.target.checked ? [...(value || []), o.value] : value.filter((x) => x !== o.value))} /><label htmlFor={id + o.value}>{o.label}</label></div>)}</fieldset>;
+  if (f.type === 'device') return <fieldset className="field"><legend>{f.label}</legend><DevicePicker id={id} value={value} medal={f.medal || ref.medals.find((m) => m.id === Number(all.p_medal))} onChange={onChange} /></fieldset>;
   return (<div className="field"><label htmlFor={id}>{f.label}{!f.required && <span className="muted"> (optional)</span>}</label>
     {f.type === 'textarea' ? <textarea rows={f.rows || 4} maxLength={f.max} {...p} />
       : f.type === 'select' ? <select {...p}><option value="">{f.empty || 'Choose…'}</option>{f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+      : f.type === 'medal' ? <MedalPicker id={id} value={value} onChange={onChange} />
+      : f.type === 'ribbon' ? <><input type="text" {...p} />{validRibbon(value) ? <Ribbon medal={{ name: 'Preview', ribbon: value }} width={150} /> : value && <p className="help late">Not a valid ribbon yet.</p>}</>
       : f.type === 'person' ? <PersonPicker id={id} value={value} label={f.personLabel} onChange={onChange} />
       : <input type={f.type || 'text'} min={f.min} max={f.type === 'date' ? f.max || today() : f.max} minLength={f.minLength} maxLength={f.maxLength} pattern={f.pattern} autoComplete={f.autoComplete} {...p} />}
     {f.help && <p className="help" id={id + 'h'}>{f.help}</p>}</div>);
@@ -84,7 +100,7 @@ export function Form({ fields, initial = {}, submit = 'Save', danger, onSubmit, 
     const out = {}; for (const f of fields) { const x = shown.includes(f) ? v[f.name] : ''; out[f.name] = f.type === 'checkbox' || f.type === 'checks' ? x || (f.type === 'checks' ? [] : false) : x === '' || x === null ? (f.blank ?? null) : f.number || f.type === 'number' ? Number(x) : typeof x === 'string' ? x.trim() : x; }
     try { await onSubmit(out); } catch (x) { setErr(x.message); } finally { setBusy(false); }
   }
-  return (<form onSubmit={go}>{shown.map((f) => <Field key={f.name} f={f} value={v[f.name]} onChange={(x) => set((o) => ({ ...o, [f.name]: x }))} />)}{children}
+  return (<form onSubmit={go}>{shown.map((f) => <Field key={f.name} f={f} value={v[f.name]} all={v} onChange={(x) => set((o) => ({ ...o, [f.name]: x }))} />)}{children}
     {err && <div className="alert bad" role="alert">{err}</div>}<button className={`btn ${danger ? 'danger' : 'primary'}`} disabled={busy}>{busy ? 'Working…' : submit}</button></form>);
 }
 /** Opens a form in a dialog: const ask = useAsk(); ask({title, fields, initial, submit, onSubmit, done}) */
