@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { portraits, rpc, select } from '../lib/api.js';
 import { Avatar, Empty, Load, Page, Pager, Panel, SearchBox, Status, cap, date, opts, serviceLength, today, useApp, useAsk, useData, useDebounced } from '../lib/ui.jsx';
 import { RankImage } from '../lib/badges.jsx';
+import { PersonActions } from './Actions.jsx';
 import { Banner, Details, History, Honours, Progress, Qualifications, Training, letters, useRecord } from './Record.jsx';
 
 /** Fields and wording shared by both delete buttons. Only system administrators see them, and the database checks again. */
@@ -14,10 +15,12 @@ const erase = (ask, name, args, after) => ask({ title: `Permanently delete ${nam
     await rpc('delete_person', { ...args, ...v }); await Promise.all(pics.map((x) => portraits.remove(x).catch(() => {}))); await after(); } });
 
 export function AdminHome() {
-  const app = useApp(), d = useData(() => rpc('admin_summary'));
+  const app = useApp(), d = useData(async () => { const [a, b] = await Promise.all([rpc('admin_summary'), rpc('action_summary')]); return { ...a, ...b }; });
   return <Page title="Admin overview" intro="Figures cover the units you are authorised to manage."><Load from={d}>{(s) => { const max = Math.max(1, ...s.by_unit.map((u) => u.total)); return <><div className="stats">
     {app.can('personnel.view') && <><Link to="/admin/personnel"><strong>{s.personnel}</strong>Serving personnel</Link><Link to="/admin/personnel"><strong>{s.joined}</strong>Enlisted in the last 30 days</Link></>}
     {s.applications !== null && <Link to="/admin/applications"><strong>{s.applications}</strong>Applications awaiting review</Link>}
+    {app.can('leave.decide') && <Link to="/admin/leave"><strong>{s.leave}</strong>Leave requests to decide</Link>}{(app.can('discharge.support') || app.can('personnel.discharge')) && <Link to="/admin/discharges"><strong>{s.discharges}</strong>Discharge requests to decide</Link>}
+    {app.can('discipline.manage') && <Link to="/admin/discipline"><strong>{s.fines}</strong>Fines to decide</Link>}{app.can('vacancies.manage') && <Link to="/vacancies"><strong>{s.vacancies}</strong>Vacancy applications to decide</Link>}{app.can('personnel.discharge') && <Link to="/admin/desertions"><strong>{s.absent}</strong>Left the Roblox group</Link>}
     {s.accounts !== null && <Link to="/admin/accounts"><strong>{s.accounts}</strong>Accounts awaiting approval</Link>}</div>
     {app.can('personnel.view') && <Panel title="Strength by unit">{s.by_unit.length ? <ul className="bars">{s.by_unit.map((u) => <li key={u.name}><span>{u.name}</span><span className="bar"><i style={{ width: `${(u.total / max) * 100}%` }} /></span><b>{u.total}</b></li>)}</ul> : <Empty>No personnel yet.</Empty>}</Panel>}</>; }}</Load></Page>;
 }
@@ -58,8 +61,8 @@ export function PersonnelPage() {
         <B perm="medals.award" onClick={act('Award a medal', 'Award', [{ name: 'p_medal', label: 'Medal', type: 'medal', number: true, required: true }, { name: 'again', type: 'info', label: 'They already hold this medal, so this will add a clasp and another silver cross.', when: (v) => repeats(v.p_medal) && held(v.p_medal) }, { ...count, when: (v) => repeats(v.p_medal) && !held(v.p_medal) }, ...medalFields((v) => campaign(v.p_medal))], 'award_medal', 'Medal awarded.')}>Award medal</B>
         <B perm="personnel.edit" onClick={act('Add to service history', 'Add entry', [{ name: 'p_summary', label: 'Summary', required: true, maxLength: 300 }, { ...when, label: 'Date' }, note], 'add_service_note', 'Entry added.')}>Add history entry</B>
         <B perm="personnel.edit" onClick={act('Edit details', 'Save', [{ name: 'p_username', label: 'Roblox username', required: true }, { name: 'p_service_number', label: 'Service number', required: true }, { name: 'p_enlisted', label: 'Enlistment date', type: 'date', required: true }, { name: 'p_status', label: 'Status', type: 'select', required: true, options: [{ value: 'active', label: 'Active' }, { value: 'reserve', label: 'Reserve' }] }], 'edit_personnel', 'Details saved.', { initial: { p_username: p.roblox_username, p_service_number: p.service_number, p_enlisted: p.enlisted_on, p_status: p.status } })}>Edit details</B>
-        {can('personnel.discharge') && <button className="btn danger" onClick={act('Discharge', 'Discharge', [when, why('p_reason')], 'discharge', 'Discharged.', { danger: true, text: 'This moves their record to the archive, closes their access to the site and removes any roles. History and training are kept in case they return.' })}>Discharge</button>}</>}</div>}
-      <Details p={p} /><div className="cols profile"><Honours awards={x.awards} action={!own && can('medals.award') ? medalActions : null} /><Qualifications rows={x.training} /></div><Progress progress={x.progress} /><Training rows={x.training} action={!own && can('training.award') ? (t, c) => <button className="link" onClick={() => ask({ title: `Remove ${c?.name}?`, submit: 'Remove', danger: true, done: 'Training removed.', fields: [why('p_reason')], onSubmit: async (v) => { await rpc('remove_training', { p_record: t.id, ...v }); await d.reload(); } })}>Remove</button> : null} /><History events={x.events} /></Page>;
+        {can('personnel.discharge') && <button className="btn danger" onClick={act('Discharge', 'Discharge', [{ name: 'p_type', label: 'Type of discharge', type: 'select', required: true, options: [{ value: 'honourable', label: 'Honourable' }, { value: 'dishonourable', label: 'Dishonourable' }, { value: 'other', label: 'Other' }] }, when, why('p_reason')], 'discharge', 'Discharged.', { danger: true, text: 'This moves their record to the archive, closes their access to the site and removes any roles. History and training are kept in case they return.' })}>Discharge</button>}</>}</div>}
+      <Details p={p} /><div className="cols profile"><Honours awards={x.awards} action={!own && can('medals.award') ? medalActions : null} /><Qualifications rows={x.training} /></div><PersonActions key={p.id + p.status} p={p} own={own} /><Progress progress={x.progress} /><Training rows={x.training} action={!own && can('training.award') ? (t, c) => <button className="link" onClick={() => ask({ title: `Remove ${c?.name}?`, submit: 'Remove', danger: true, done: 'Training removed.', fields: [why('p_reason')], onSubmit: async (v) => { await rpc('remove_training', { p_record: t.id, ...v }); await d.reload(); } })}>Remove</button> : null} /><History events={x.events} /></Page>;
   }}</Load>;
 }
 

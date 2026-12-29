@@ -37,6 +37,22 @@ async function bio(id, key, fetcher) {
     return (await r.json()).about?.trim() || null;
   } catch { return null; }
 }
+/** The Roblox IDs of everyone in a group. Throws rather than return part of the list, so nobody is wrongly marked as having left. */
+async function members(group, key, fetcher) {
+  if (!key) throw new UserError('The Roblox API key has not been set up in Supabase.');
+  const ids = new Set(); let page = '';
+  for (let n = 0; n < 250; n++) {
+    let r;
+    try { r = await fetcher(`https://apis.roblox.com/cloud/v2/groups/${Number(group)}/memberships?maxPageSize=100${page && `&pageToken=${encodeURIComponent(page)}`}`, { headers: { 'x-api-key': key }, signal: AbortSignal.timeout(10000) }); } catch { throw new UserError('Roblox is not responding. Try again shortly.'); }
+    if (r.status === 401 || r.status === 403) throw new UserError('Roblox would not share the member list. The API key must belong to someone in the group.');
+    if (r.status === 404) throw new UserError('Roblox has no group with that ID. Check it in Settings.');
+    if (!r.ok) throw new UserError('Roblox could not answer that request. Try again in a few minutes.');
+    const b = await r.json(); if (!Array.isArray(b.groupMemberships)) throw new UserError('Roblox sent an answer that could not be read.');
+    for (const m of b.groupMemberships) ids.add(Number(String(m.user).split('/').pop()));
+    page = b.nextPageToken || ''; if (!page) return ids;
+  }
+  throw new UserError('This group is too large to check.');
+}
 const words = (t) => String(t).toLowerCase().split(/[^a-z]+/).filter(Boolean).join(' ');
 
 function makeCode() {
@@ -70,6 +86,13 @@ export async function handle({ action, ...input }, userId, rpc, fetcher = fetch,
     const p = await profile(account.roblox_id, fetcher);
     await rpc('svc_update_profile', { p_roblox_id: account.roblox_id, p_username: p.name, p_display: p.displayName, p_avatar: await avatar(p.id, fetcher) });
     return { ok: true };
+  }
+  if (action === 'check_group') {
+    const { group_id: group, people } = await rpc('svc_group_targets', { p_user: userId });
+    const inGroup = await members(group, key, fetcher), absent = people.filter((id) => !inGroup.has(Number(id)));
+    if (people.length && absent.length === people.length) throw new UserError('Nobody on the website is in that Roblox group, so the group ID is probably wrong. Nothing was changed.');
+    await rpc('svc_save_group_check', { p_checked: people, p_absent: absent });
+    return { ok: true, checked: people.length, absent: absent.length };
   }
   throw new UserError('Unknown request.');
 }

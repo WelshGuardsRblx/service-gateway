@@ -10,11 +10,17 @@ const bio = {};
 const fakeRoblox = async (url, init) => {
   const j = (x) => new Response(JSON.stringify(x));
   if (url.endsWith('/usernames/users')) { const n = JSON.parse(init.body).usernames[0]; return j({ data: n === 'Nobody' ? [] : [{ id: idOf(n), name: n, displayName: n }] }); }
+  if (url.includes('/memberships')) { // two pages, like the real thing
+    if (groupStatus !== 200) return new Response('{}', { status: groupStatus });
+    const all = [...inGroup], second = url.includes('pageToken=p2');
+    return j({ groupMemberships: (second ? all.slice(2) : all.slice(0, 2)).map((x) => ({ user: `users/${x}` })), nextPageToken: second ? '' : 'p2' });
+  }
   if (url.includes('avatar-headshot')) return j({ data: [{ imageUrl: 'https://tr.rbxcdn.com/x.png' }] });
   const id = Number(url.split('/').pop());
   if (url.includes('/cloud/v2/')) return init.headers['x-api-key'] === 'good' ? j({ id: String(id), about: bio[id] }) : new Response('{}', { status: 401 });
   return j({ id, name: nameOf(id), displayName: nameOf(id) }); // Roblox leaves the bio out of this one
 };
+const inGroup = new Set(); let groupStatus = 200;
 const names = []; const idOf = (n) => (names.includes(n) || names.push(n), 1000 + names.indexOf(n)); const nameOf = (id) => names[id - 1000];
 const svc = (n, a) => d.rpc('service_role', null, n, a);
 const rob = (uid, body, key = 'good') => handle(body, uid, svc, fakeRoblox, key);
@@ -473,6 +479,78 @@ test('battalion personalities: only headquarters and system administrators can c
   const post = (await list(U.Trainee2)).find((x) => x.slot === 'rsm'); assert.equal(post.appointment, null);
   await as(U.HQMan, 'save_personality', { p_id: post.id, p_name: 'A Post', p_slot: 'pow-csm' }); await as(U.HQMan, 'remove_personality', { p_id: post.id });
   await denied(as(U.AlphaAdmin, 'remove_personality', { p_id: b }), /permission/); await as(U.HQMan, 'remove_personality', { p_id: b }); assert.deepEqual(await list(U.boss), []);
+});
+test('leave, discipline and suspension', async () => {
+  const OC = ROLE['Officer Commanding']; await join('AlphaOC', 'Captain', A1); await join('Rifle', 'Private', A1); await join('Away', 'Private', B); await as(U.boss, 'assign_role', { p_user: U.AlphaOC, p_role: OC, p_unit: A1 });
+  const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10), rifle = await pid(U.Rifle), away = await pid(U.Away), oc = await pid(U.AlphaOC), mine = (u) => as(u, 'my_actions', {});
+  // leave
+  const ask = (u, a, b) => as(u, 'request_leave', { p_from: day(a), p_to: day(b), p_reason: 'Holiday' });
+  await denied(ask(U.Rifle, -2, 3), /past/); await denied(ask(U.Rifle, 5, 3), /before the first/); await denied(ask(U.Rifle, 1, 500), /year/); await ask(U.Rifle, 2, 5); await denied(ask(U.Rifle, 5, 9), /already leave/);
+  await ask(U.Away, 2, 5); await ask(U.AlphaOC, 0, 3);
+  const l = (await mine(U.Rifle)).leave[0], decide = (u, i, ok, n) => as(u, 'decide_leave', { p_id: i, p_approve: ok, p_note: n });
+  assert.deepEqual((await as(U.AlphaOC, 'list_leave', {})).map((x) => [x.name, x.can]), [['AlphaOC', false], ['Rifle', true]]);
+  for (const u of [U.Rifle, U.Away]) await denied(decide(u, l.id, true), /permission/); await denied(decide(U.AlphaOC, (await mine(U.Away)).leave[0].id, true), /permission/);
+  await denied(decide(U.AlphaOC, (await mine(U.AlphaOC)).leave[0].id, true), /own record/); await denied(decide(U.AlphaOC, l.id, false), /reason/); await decide(U.AlphaOC, l.id, true); await denied(decide(U.AlphaOC, l.id, false, 'changed'), /dealt with/);
+  assert.equal((await mine(U.Rifle)).leave[0].decided, 'Capt AlphaOC'); await denied(as(U.Away, 'end_leave', { p_id: l.id }), /permission/); await as(U.Rifle, 'end_leave', { p_id: l.id }); assert.equal((await mine(U.Rifle)).leave[0].status, 'withdrawn');
+  await as(U.AlphaOC, 'record_leave', { p_id: rifle, p_from: day(-1), p_to: day(4) }); const cur = (await mine(U.Rifle)).leave[0]; await as(U.AlphaOC, 'end_leave', { p_id: cur.id }); assert.deepEqual([(await mine(U.Rifle)).leave[0].status, (await mine(U.Rifle)).leave[0].ends_on], ['approved', day(0)]);
+  await denied(d.select(U.boss, 'leave_requests'), /permission denied|Unknown/);
+  // discipline
+  const add = (u, i, k, o = {}) => as(u, 'add_conduct', { p_id: i, p_kind: k, p_reason: 'Late on parade', ...o });
+  for (const u of [U.Rifle, U.AlphaAdmin]) await denied(add(u, rifle, 'fine'), /permission/); await denied(add(U.AlphaOC, away, 'fine'), /permission/); await denied(add(U.AlphaOC, oc, 'fine'), /own record/); await denied(add(U.AlphaOC, await pid(U.AlphaMaj), 'fine'), /permission/);
+  await denied(add(U.AlphaOC, rifle, 'flogging'), /check constraint/); await add(U.AlphaOC, rifle, 'fine', { p_penalty: 'Two extra duties' }); await add(U.AlphaOC, rifle, 'suspension', { p_to: day(7) }); await denied(add(U.AlphaOC, rifle, 'suspension'), /already have/);
+  // formal warnings: the company can give the first two, command gives the rest
+  await denied(add(U.AlphaOC, rifle, 'warning'), /whose warning/); await denied(add(U.AlphaOC, rifle, 'warning', { p_level: 'king' }), /Only command/); for (const p_level of ['rsm', 'adjutant', 'co']) await denied(add(U.AlphaOC, rifle, 'warning', { p_level }), /Only command/);
+  await add(U.AlphaOC, rifle, 'warning', { p_level: 'platoon' }); await add(U.AlphaCO, rifle, 'warning', { p_level: 'co' }); assert.deepEqual((await as(U.AlphaOC, 'list_conduct', { p_person: rifle, p_kind: 'warning' })).map((x) => x.level), ['co', 'platoon']);
+  for (const w of await as(U.AlphaOC, 'list_conduct', { p_person: rifle, p_kind: 'warning' })) await as(U.AlphaCO, 'close_conduct', { p_id: w.id, p_reason: 'Given in error' });
+  // fines: hidden until a second person supports and command approves
+  const fine = async (u = U.AlphaOC) => (await as(u, 'list_conduct', { p_person: rifle, p_kind: 'fine' }))[0], settle = async (u, ok, n = '') => as(u, 'decide_fine', { p_id: (await fine()).id, p_yes: ok, p_note: n });
+  assert.equal((await mine(U.Rifle)).conduct.some((x) => x.kind === 'fine'), false); assert.equal((await fine()).can_decide, false); for (const u of [U.Rifle, U.AlphaAdmin]) await denied(settle(u, true), /permission/);
+  await denied(settle(U.AlphaOC, true), /someone else/); await settle(U.AlphaCO, true); assert.equal((await fine()).supported, 'Lt Col AlphaCO'); await denied(settle(U.AlphaCO, true), /someone else/); await denied(settle(U.AlphaOC, true), /permission|someone else/); await settle(U.HQMan, true); await denied(settle(U.HQMan, true), /dealt with/);
+  assert.deepEqual([(await fine()).state, (await fine()).approved], ['approved', 'Col HQMan']); await add(U.AlphaOC, rifle, 'fine'); await denied(settle(U.AlphaCO, false), /reason/); await settle(U.AlphaCO, false, 'Too harsh'); assert.equal((await fine()).state, 'denied');
+  // suspensions carry an investigation
+  const inv = async (u, o) => as(u, 'update_suspension', { p_id: (await as(U.AlphaOC, 'list_conduct', { p_person: rifle, p_kind: 'suspension' }))[0].id, p_investigation: 'Statements taken', ...o });
+  await denied(inv(U.Rifle, {}), /permission/); await denied(inv(U.AlphaOC, { p_deadline: day(-3) }), /before it starts/); await inv(U.AlphaOC, { p_deadline: day(4), p_to: day(7) }); assert.deepEqual((({ investigation, deadline }) => [investigation, deadline])((await mine(U.Rifle)).conduct.find((x) => x.kind === 'suspension')), ['Statements taken', day(4)]);
+  let me = await mine(U.Rifle); assert.equal(me.suspended, true); assert.deepEqual(me.conduct.filter((x) => !x.closed_on).map((x) => x.kind).sort(), ['fine', 'suspension']); assert.equal(me.conduct[0].issued_by, undefined);
+  assert.deepEqual(await as(U.Away, 'list_conduct', {}), []); assert.deepEqual(await as(U.AlphaAdmin, 'list_conduct', { p_person: rifle }), []); assert.equal((await as(U.AlphaOC, 'list_conduct', { p_person: rifle })).length, 5);
+  // a suspended person cannot book or apply, but can ask for a correction
+  await denied(as(U.Rifle, 'submit_application', { p_type: 'promotion', p_statement: 'I would like to be promoted', p_target: R.Corporal }), /suspended from duty/); await as(U.Rifle, 'submit_application', { p_type: 'amendment', p_statement: 'My join date is wrong' });
+  const ev = await as(U.HQMan, 'save_course_event', { p_id: null, p_title: 'Range day', p_category: 'training', p_booking: 'automatic', p_starts_at: new Date(Date.now() + 9e8).toISOString() }); await denied(as(U.Rifle, 'book_course', { p_event: ev }), /suspended from duty/);
+  const s = me.conduct.find((x) => x.kind === 'suspension'); await denied(as(U.AlphaOC, 'close_conduct', { p_id: s.id, p_reason: '' }), /reason/); await denied(as(U.Rifle, 'close_conduct', { p_id: s.id, p_reason: 'please' }), /permission/); await as(U.AlphaOC, 'close_conduct', { p_id: s.id, p_reason: 'Appeal upheld' });
+  assert.equal((await mine(U.Rifle)).suspended, false); await as(U.Rifle, 'book_course', { p_event: ev });
+});
+test('discharge requests go to the company, then command', async () => {
+  const rifle = await pid(U.Rifle), away = await pid(U.Away), last = async (u) => (await as(u, 'my_actions', {})).discharge[0], ask = (u, p = null) => as(u, 'request_discharge', { p_reason: 'No time to play', p_person: p, ...(p ? { p_type: 'dishonourable', p_note: 'Recommend it' } : {}) }), decide = (u, i, ok, n = '', t = 'honourable') => as(u, 'decide_discharge', { p_id: i, p_yes: ok, p_note: n, p_type: t });
+  await denied(as(U.Rifle, 'request_discharge', { p_reason: '' }), /reason/); await ask(U.Rifle); await denied(ask(U.Rifle), /already an open/); let q = await last(U.Rifle); assert.equal(q.status, 'oc');
+  for (const u of [U.Rifle, U.Away, U.AlphaAdmin]) await denied(decide(u, q.id, true), /permission/); await denied(decide(U.AlphaOC, q.id, false), /reason/);
+  await denied(decide(U.AlphaOC, q.id, true, '', null), /type of discharge/); await denied(decide(U.AlphaOC, q.id, true, '', 'nasty'), /check constraint/); await decide(U.AlphaOC, q.id, true, 'Good soldier'); assert.equal((await last(U.Rifle)).status, 'co'); await denied(decide(U.AlphaOC, q.id, true), /permission/);
+  assert.equal((await as(U.AlphaCO, 'list_discharges', {}))[0].can, true); await decide(U.AlphaCO, q.id, false, 'Short of people'); assert.equal((await last(U.Rifle)).status, 'denied'); await denied(decide(U.AlphaCO, q.id, true), /dealt with/);
+  await ask(U.Rifle); await as(U.Rifle, 'withdraw_discharge', { p_id: (await last(U.Rifle)).id });
+  // one person cannot do both steps
+  await ask(U.Rifle); q = await last(U.Rifle); await decide(U.AlphaCO, q.id, true); await denied(decide(U.AlphaCO, q.id, true), /someone else/); await denied(as(U.Away, 'withdraw_discharge', { p_id: q.id }), /no longer/); await as(U.Rifle, 'withdraw_discharge', { p_id: q.id });
+  // on someone's behalf it goes straight to command
+  await denied(ask(U.AlphaOC, away), /permission/); await denied(ask(U.Rifle, away), /permission/); await denied(as(U.AlphaOC, 'request_discharge', { p_reason: 'Inactive', p_person: rifle }), /type of discharge/); await ask(U.AlphaOC, rifle); q = await last(U.Rifle); assert.deepEqual([q.status, q.on_behalf], ['co', true]);
+  await as(U.Rifle, 'request_leave', { p_from: new Date(Date.now() + 864e6).toISOString().slice(0, 10), p_to: new Date(Date.now() + 9e8).toISOString().slice(0, 10) });
+  assert.equal(q.oc_note, 'Recommend it'); await decide(U.AlphaCO, q.id, true, '', null); assert.equal((await one("select summary from service_events where personnel_id = $1 and kind = 'discharge'", [rifle])).summary, 'Dishonourable discharge'); const p = await one('select status from personnel where id = $1', [rifle]); assert.equal(p.status, 'discharged'); assert.equal((await one('select status from discharge_requests where id = $1', [q.id])).status, 'approved');
+  assert.equal((await one("select count(*)::int n from leave_requests where personnel_id = $1 and status = 'pending'", [rifle])).n, 0); assert.match((await one("select note from service_events where personnel_id = $1 and kind = 'discharge'", [rifle])).note, /Requested by their company/);
+  await as(U.boss, 'delete_person', { p_id: rifle, p_confirm: 'Rifle', p_reason: 'Asked to be removed' }); const left = (await d.db.query("select entity, action, subject, new_data from audit_log l where l::text like '%Rifle%' and entity <> 'appointments'")).rows; assert.deepEqual(left, []);
+});
+test('vacancies: posting, applying and choosing', async () => {
+  const post = (u, o = {}) => as(u, 'save_vacancy', { p_id: null, p_title: 'Section commander', p_unit: A1, ...o }), apply = (u, v) => as(u, 'apply_vacancy', { p_id: v, p_statement: 'I have led a section before' }), see = (u, v) => as(u, 'vacancy', { p_id: v });
+  for (const u of [U.Away, U.AlphaOC]) await denied(post(u), /manage/); await denied(post(U.AlphaAdmin, { p_unit: B }), /manage/); await denied(post(U.AlphaAdmin, { p_closes_on: '2020-01-01' }), /past/);
+  const appt = await id('appointments', 'Section Commander'), v = await post(U.AlphaAdmin, { p_appointment: appt }), high = await post(U.AlphaAdmin, { p_min_rank: R.Sergeant }); await denied(as(U.Away, 'save_vacancy', { p_id: v, p_title: 'Mine', p_unit: A1 }), /permission/);
+  await denied(apply(U.Away, high), /Sergeant or above/); await apply(U.Away, v); await denied(apply(U.Away, v), /already applied/); await apply(U.AlphaPte, v).catch(() => {}); assert.equal((await see(U.Away, v)).applicants, null); assert.equal((await see(U.Away, v)).mine.status, 'pending');
+  const a = (await see(U.AlphaAdmin, v)).applicants.find((x) => x.name === 'Away'), decide = (u, o) => as(u, 'decide_vacancy', { p_id: a.id, p_accept: true, ...o });
+  await denied(decide(U.Away, {}), /permission/); await denied(decide(U.AlphaAdmin, { p_accept: false }), /reason/); await denied(decide(U.AlphaAdmin, { p_post: true }), /permission/); assert.equal((await see(U.Away, v)).mine.status, 'pending', 'nothing is half done');
+  await decide(U.HQMan, { p_post: true, p_close: true }); const p = await one('select unit_id, appointment_id from personnel where id = $1', [await pid(U.Away)]); assert.deepEqual([p.unit_id, p.appointment_id], [A1, appt]);
+  await denied(apply(U.AlphaOC, v), /closed/); assert.ok((await as(U.Away, 'list_vacancies', { p_open: false })).some((x) => x.id === v)); assert.deepEqual(await as(await newUser('passerby'), 'list_vacancies', {}), []);
+});
+test('checking who has left the Roblox group', async () => {
+  const check = (u, key) => rob(u, { action: 'check_group' }, key), list = async (u) => (await as(u, 'list_absences', {}))?.people.map((x) => x.name);
+  await denied(check(U.boss), /group ID in Settings/); await save('settings', { roblox_group_id: 123 }, 1); await denied(check(U.Away), /permission/); await denied(check(U.boss, ''), /API key/); await denied(check(U.boss), /probably wrong/); assert.deepEqual(await list(U.boss), []);
+  for (const x of (await d.db.query("select roblox_id from personnel where status <> 'discharged'")).rows) inGroup.add(Number(x.roblox_id)); inGroup.delete(idOf('Away')); const r = await check(U.AlphaCO); assert.equal(r.absent, 1);
+  assert.deepEqual(await list(U.AlphaCO), ['Away']); assert.equal(await list(U.Away), undefined); groupStatus = 500; await denied(check(U.boss), /few minutes/); groupStatus = 403; await denied(check(U.boss), /in the group/); groupStatus = 200; assert.deepEqual(await list(U.boss), ['Away']);
+  await denied(d.rpc('authenticated', U.boss, 'svc_save_group_check', { p_checked: [], p_absent: [] }), /permission denied/); await denied(d.rpc('authenticated', U.Away, 'svc_group_targets', { p_user: U.boss }), /permission denied/);
+  assert.equal((await as(U.boss, 'action_summary', {})).absent, 1); inGroup.add(idOf('Away')); await check(U.boss); assert.deepEqual(await list(U.boss), []);
 });
 test('every change is logged, the log cannot be altered, and codes stay out of it', async () => {
   const l = await one("select * from audit_log where entity = 'personnel' and action = 'update' and actor_name = 'AlphaAdmin' limit 1");

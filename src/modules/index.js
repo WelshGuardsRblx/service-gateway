@@ -1,11 +1,12 @@
 // Every part of the system is listed here. To add a feature, write a page and add one entry.
 // key: also used for favourites. area: sidebar heading. show(app): who sees it. launcher: tile colour.
-import { Archive as Box, Award, BookOpen, Building2, CalendarDays, CalendarRange, ClipboardCheck, ClipboardList, Gauge, Home as HomeIcon, IdCard, Link2, Megaphone, Network, Newspaper, ScrollText, Settings as Cog, ShieldCheck, SquareUser, TrendingUp, UserCheck, Users, ContactRound } from 'lucide-react';
+import { Archive as Box, Award, BookOpen, Briefcase, Building2, CalendarDays, CalendarRange, ClipboardCheck, ClipboardList, DoorOpen, Gauge, Gavel, Home as HomeIcon, IdCard, Link2, Megaphone, Network, Newspaper, Palmtree, ScrollText, Settings as Cog, ShieldCheck, SquareUser, TrendingUp, UserCheck, UserX, Users, ContactRound } from 'lucide-react';
 import Home from './Home.jsx';
 import { MyCareer, MyRecord, MyTraining } from './Record.jsx';
 import { CalendarPage, CoursePage, Courses } from './Courses.jsx';
 import { MyApplications, ReviewApplications, ApplicationPage } from './Applications.jsx';
 import { Chain, Directory, Links, Notices, PublicationPage, Publications } from './Modnet.jsx';
+import { Desertions, DischargeAdmin, Discipline, LeaveAdmin, MyActions, Vacancies, VacancyPage } from './Actions.jsx';
 import { Personalities } from './Personalities.jsx';
 import { Accounts, AdminHome, ArchiveList, PersonnelList, PersonnelPage } from './Admin.jsx';
 import { Audit, Content, Roles, Settings, Structure } from './System.jsx';
@@ -21,6 +22,8 @@ export const modules = [
   { key: 'calendar', name: 'Calendar', path: '/calendar', area: S, icon: CalendarDays, page: CalendarPage, launcher: 'navy' },
   { key: 'courses', name: 'Events and courses', path: '/courses', area: S, icon: CalendarRange, page: Courses, launcher: 'green', extra: [{ path: '/courses/:id', page: CoursePage }] },
   { key: 'my-applications', name: 'My Applications', path: '/applications', area: S, icon: ClipboardList, page: MyApplications, launcher: 'steel', extra: [{ path: '/applications/:id', page: ApplicationPage }] },
+  { key: 'leave', name: 'Leave and discharge', path: '/leave', area: S, icon: Palmtree, page: MyActions, launcher: 'charcoal' },
+  { key: 'vacancies', name: 'Vacancies', path: '/vacancies', area: S, icon: Briefcase, page: Vacancies, launcher: 'navy', extra: [{ path: '/vacancies/:id', page: VacancyPage }] },
   { key: 'notices', name: 'Notices', path: '/modnet/notices', area: M, icon: Megaphone, page: Notices, launcher: 'green' },
   { key: 'directory', name: 'Directory', path: '/modnet/directory', area: M, icon: ContactRound, page: Directory, launcher: 'navy' },
   { key: 'chain', name: 'Chain of Command', path: '/modnet/chain', area: M, icon: Network, page: Chain, launcher: 'steel' },
@@ -31,6 +34,10 @@ export const modules = [
   { key: 'personnel', name: 'Personnel', path: '/admin/personnel', area: A, icon: Users, page: PersonnelList, launcher: 'navy', show: any('personnel.view'), extra: [{ path: '/admin/personnel/:id', page: PersonnelPage }] },
   { key: 'archive', name: 'Archive', path: '/admin/archive', area: A, icon: Box, page: ArchiveList, launcher: 'steel', show: any('personnel.view') },
   { key: 'review', name: 'Applications', tile: 'Review Applications', path: '/admin/applications', area: A, icon: ClipboardCheck, page: ReviewApplications, launcher: 'green', show: any('applications.review') },
+  { key: 'leave-admin', name: 'Leave', tile: 'Approve Leave', path: '/admin/leave', area: A, icon: Palmtree, page: LeaveAdmin, launcher: 'navy', show: any('leave.decide') },
+  { key: 'discharges', name: 'Discharge requests', path: '/admin/discharges', area: A, icon: DoorOpen, page: DischargeAdmin, launcher: 'charcoal', show: any('discharge.support', 'personnel.discharge') },
+  { key: 'discipline', name: 'Discipline', path: '/admin/discipline', area: A, icon: Gavel, page: Discipline, launcher: 'steel', show: any('discipline.manage') },
+  { key: 'desertions', name: 'Desertions', path: '/admin/desertions', area: A, icon: UserX, page: Desertions, launcher: 'green', show: any('personnel.discharge') },
   { key: 'accounts', name: 'Accounts and access', path: '/admin/accounts', area: A, icon: UserCheck, page: Accounts, launcher: 'steel', show: any('accounts.review', 'roles.assign') },
   { key: 'structure', name: 'Structure', path: '/admin/structure', area: A, icon: Building2, page: Structure, launcher: 'charcoal', show: all('structure.manage') },
   { key: 'content', name: 'MODNET content', path: '/admin/content', area: A, icon: Newspaper, page: Content, launcher: 'steel', show: any('content.manage') },

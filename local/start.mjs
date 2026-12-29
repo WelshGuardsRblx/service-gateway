@@ -53,4 +53,4 @@ http.createServer(async (req, res) => {
 }).listen(8787, '127.0.0.1');
 const vite = await createServer({ mode: 'localdb' });
 await vite.listen(); vite.printUrls();
-console.log('\n  Demo sign-ins (this computer only), password: demo-password\n    admin@demo.test   System Administrator\n    adjutant@demo.test   Regimental Administrator\n    member@demo.test   Ordinary member\n    recruit@demo.test   Waiting for approval\n\n  Delete the .localdb folder to start again. Press Ctrl+C to stop.\n');
+console.log('\n  Demo sign-ins (this computer only), password: demo-password\n    admin@demo.test   System Administrator\n    adjutant@demo.test   Regimental Administrator\n    oc@demo.test   Officer Commanding, A Company\n    member@demo.test   Ordinary member\n    recruit@demo.test   Waiting for approval\n\n  Delete the .localdb folder to start again. Press Ctrl+C to stop.\n');

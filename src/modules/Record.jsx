@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Check, Circle } from 'lucide-react';
 import { rpc, select } from '../lib/api.js';
+import { MyConduct } from './Actions.jsx';
 import { Badge, RankImage, useBadges } from '../lib/badges.jsx';
 import { DEVICES, Rack, Ribbon } from '../lib/ribbon.jsx';
 import { Avatar, Empty, Facts, Load, Page, Panel, Status, cap, date, serviceLength, useApp, useData } from '../lib/ui.jsx';
@@ -41,7 +42,7 @@ export const Progress = ({ progress }) => (<Panel title={progress.next ? `Toward
 
 const Mine = ({ title, intro, children }) => { const { me } = useApp(), r = useRecord(me.account.personnel_id); return <Page title={title} intro={intro}><Load from={r}>{(d) => (d ? children(d) : <NoRecord />)}</Load></Page>; };
 const MyBanner = ({ d }) => { const { ref } = useApp(); return <Banner p={d.p} post={letters(d.awards, ref.medals)} />; };
-export const MyRecord = () => <Mine title="My Record">{(d) => <><MyBanner d={d} /><Details p={d.p} /><div className="cols profile"><Honours awards={d.awards} /><Qualifications rows={d.training} /></div><History events={d.events} /><p className="muted">Something wrong? <Link to="/applications">Request an amendment</Link>.</p></>}</Mine>;
+export const MyRecord = () => <Mine title="My Record">{(d) => <><MyConduct alert /><MyBanner d={d} /><Details p={d.p} /><div className="cols profile"><Honours awards={d.awards} /><Qualifications rows={d.training} /></div><MyConduct /><History events={d.events} /><p className="muted">Something wrong? <Link to="/applications">Request an amendment</Link>.</p></>}</Mine>;
 export const MyCareer = () => <Mine title="My Career" intro="Your next rank, and how you got here.">{(d) => <><Progress progress={d.progress} /><History title="Promotions, postings and appointments" events={d.events} kinds={['enlistment', 'promotion', 'demotion', 'transfer', 'appointment', 'discharge', 'reinstatement']} /></>}</Mine>;
 export function MyTraining() {
   const { ref } = useApp(), badges = useBadges();

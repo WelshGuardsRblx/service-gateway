@@ -112,7 +112,7 @@ export function Field({ f, value, onChange, all }) {
       : f.type === 'medal' ? <MedalPicker id={id} value={value} onChange={onChange} />
       : f.type === 'ribbon' ? <><input type="text" {...p} />{validRibbon(value) ? <Ribbon medal={{ name: 'Preview', ribbon: value }} width={150} /> : value && <p className="help late">Not a valid ribbon yet.</p>}</>
       : f.type === 'person' ? <PersonPicker id={id} value={value} label={f.personLabel} onChange={onChange} />
-      : <input type={f.type || 'text'} min={f.min} max={f.type === 'date' ? f.max || today() : f.max} minLength={f.minLength} maxLength={f.maxLength} pattern={f.pattern} autoComplete={f.autoComplete} {...p} />}
+      : <input type={f.type || 'text'} min={f.min} max={f.type === 'date' ? f.max || (f.future ? undefined : today()) : f.max} minLength={f.minLength} maxLength={f.maxLength} pattern={f.pattern} autoComplete={f.autoComplete} {...p} />}
     {f.help && <p className="help" id={id + 'h'}>{f.help}</p>}</div>);
 }
 /** A form from a list of fields. onSubmit receives cleaned values; numbers and blanks are converted. */
