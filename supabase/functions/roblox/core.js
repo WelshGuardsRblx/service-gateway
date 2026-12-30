@@ -60,6 +60,15 @@ function makeCode() {
   return Array.from(n, (x) => WORDS[x % WORDS.length]).join(' ');
 }
 
+/** Finds who has left the group. userId is null for the daily automatic check. */
+export async function checkGroup(rpc, userId, key, fetcher) {
+  const { group_id: group, people } = await rpc('svc_group_targets', { p_user: userId });
+  const inGroup = await members(group, key, fetcher), absent = people.filter((id) => !inGroup.has(Number(id)));
+  if (people.length && absent.length === people.length) throw new UserError('Nobody on the website is in that Roblox group, so the group ID is probably wrong. Nothing was changed.');
+  await rpc('svc_save_group_check', { p_checked: people, p_absent: absent });
+  return { ok: true, checked: people.length, absent: absent.length };
+}
+
 /** rpc(name, args) must run as the service role. userId must already be authenticated. */
 export async function handle({ action, ...input }, userId, rpc, fetcher = fetch, key = '') {
   if (action === 'lookup') return lookup(input.username, fetcher);
@@ -87,12 +96,6 @@ export async function handle({ action, ...input }, userId, rpc, fetcher = fetch,
     await rpc('svc_update_profile', { p_roblox_id: account.roblox_id, p_username: p.name, p_display: p.displayName, p_avatar: await avatar(p.id, fetcher) });
     return { ok: true };
   }
-  if (action === 'check_group') {
-    const { group_id: group, people } = await rpc('svc_group_targets', { p_user: userId });
-    const inGroup = await members(group, key, fetcher), absent = people.filter((id) => !inGroup.has(Number(id)));
-    if (people.length && absent.length === people.length) throw new UserError('Nobody on the website is in that Roblox group, so the group ID is probably wrong. Nothing was changed.');
-    await rpc('svc_save_group_check', { p_checked: people, p_absent: absent });
-    return { ok: true, checked: people.length, absent: absent.length };
-  }
+  if (action === 'check_group') return checkGroup(rpc, userId, key, fetcher);
   throw new UserError('Unknown request.');
 }

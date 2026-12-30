@@ -1,12 +1,13 @@
 // Every part of the system is listed here. To add a feature, write a page and add one entry.
 // key: also used for favourites. area: sidebar heading. show(app): who sees it. launcher: tile colour.
-import { Archive as Box, Award, BookOpen, Briefcase, Building2, CalendarDays, CalendarRange, ClipboardCheck, ClipboardList, DoorOpen, Gauge, Gavel, Home as HomeIcon, IdCard, Link2, Megaphone, Network, Newspaper, Palmtree, ScrollText, Settings as Cog, ShieldCheck, SquareUser, TrendingUp, UserCheck, UserX, Users, ContactRound } from 'lucide-react';
+import { Archive as Box, Award, BookOpen, Bot, Briefcase, Building2, CalendarDays, CalendarRange, ClipboardCheck, ClipboardList, DoorOpen, Gauge, Gavel, Home as HomeIcon, IdCard, Link2, Megaphone, Network, Newspaper, Palmtree, ScrollText, Settings as Cog, ShieldCheck, SquareUser, TrendingUp, UserCheck, UserX, Users, ContactRound } from 'lucide-react';
 import Home from './Home.jsx';
 import { MyCareer, MyRecord, MyTraining } from './Record.jsx';
 import { CalendarPage, CoursePage, Courses } from './Courses.jsx';
 import { MyApplications, ReviewApplications, ApplicationPage } from './Applications.jsx';
 import { Chain, Directory, Links, Notices, PublicationPage, Publications } from './Modnet.jsx';
 import { Desertions, DischargeAdmin, Discipline, LeaveAdmin, MyActions, Vacancies, VacancyPage } from './Actions.jsx';
+import { Discord } from './Discord.jsx';
 import { Personalities } from './Personalities.jsx';
 import { Accounts, AdminHome, ArchiveList, PersonnelList, PersonnelPage } from './Admin.jsx';
 import { Audit, Content, Roles, Settings, Structure } from './System.jsx';
@@ -43,5 +44,6 @@ export const modules = [
   { key: 'content', name: 'MODNET content', path: '/admin/content', area: A, icon: Newspaper, page: Content, launcher: 'steel', show: any('content.manage') },
   { key: 'roles', name: 'Roles', path: '/admin/roles', area: A, icon: ShieldCheck, page: Roles, launcher: 'green', show: (a) => a.sys },
   { key: 'audit', name: 'Audit log', path: '/admin/audit', area: A, icon: ScrollText, page: Audit, launcher: 'charcoal', show: any('audit.view') },
+  { key: 'discord', name: 'Discord bot', path: '/admin/discord', area: A, icon: Bot, page: Discord, launcher: 'navy', show: (a) => a.sys },
   { key: 'settings', name: 'Settings', path: '/admin/settings', area: A, icon: Cog, page: Settings, launcher: 'navy', show: (a) => a.sys },
 ];

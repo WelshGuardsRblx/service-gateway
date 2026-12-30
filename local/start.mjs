@@ -7,6 +7,8 @@ import { createServer } from 'vite';
 import { openDb } from './db.mjs';
 import { seedDemo } from './demo.mjs';
 import { handle, UserError } from '../supabase/functions/roblox/core.js';
+import { manage, tick } from '../supabase/functions/roblox/discord.js';
+import { posts, stub as discord } from './discord-stub.mjs';
 
 const fresh = !existsSync('.localdb');
 const d = await openDb('.localdb');
@@ -16,6 +18,8 @@ if (fresh) await seedDemo(d, hash);
 const sessions = new Map();
 const fetcher = process.env.ROBLOX_STUB ? (await import('./roblox-stub.mjs')).stub : fetch;
 
+const svc = (n, a) => d.rpc('service_role', null, n, a).catch((e) => { throw ['P0001', '42501'].includes(e.code) ? new UserError(e.message) : e; }), BOT = 'local';
+const deliver = () => tick(svc, discord, BOT, process.env.ROBLOX_API_KEY).catch((e) => console.error('Discord:', e.message));
 const routes = {
   async signup({ email, password }) {
     if (!/^\S+@\S+\.\S+$/.test(email || '') || (password || '').length < 10) throw new UserError('Enter an email and a password of at least 10 characters.');
@@ -30,12 +34,13 @@ const routes = {
   },
   async signout(_, uid, token) { sessions.delete(token); return {}; },
   async password({ password }, uid) { if (!uid || (password || '').length < 10) throw new UserError('Use at least 10 characters.'); await d.db.query('update auth.users set password_hash = $1 where id = $2', [hash(password), uid]); return {}; },
-  rpc: ({ name, args }, uid) => d.rpc(uid ? 'authenticated' : 'anon', uid, name, args),
+  async rpc({ name, args }, uid) { const r = await d.rpc(uid ? 'authenticated' : 'anon', uid, name, args); if (!/^(list_|my_|me$)/.test(name)) deliver(); return r; },
+  discord_posts: () => posts,
   select: ({ table, options }, uid) => (uid ? d.select(uid, table, options) : []),
   upload: ({ path, data, bucket }, uid) => d.as('authenticated', uid, async (tx) => { await tx.query("insert into storage.objects (bucket_id, name, local_data) values ($3, $1, $2)", [path, data, bucket]); return {}; }),
   download: ({ path }, uid) => d.as('authenticated', uid, async (tx) => { const r = (await tx.query("select local_data from storage.objects where bucket_id = 'course-files' and name = $1", [path])).rows[0]; if (!r) throw new UserError('Object not found'); return { url: r.local_data }; }),
   unupload: ({ path, bucket }, uid) => d.as('authenticated', uid, async (tx) => { await tx.query("delete from storage.objects where bucket_id = $2 and name = $1", [path, bucket]); return {}; }),
-  roblox(body, uid) { if (!uid) throw new UserError('Sign in first.'); return handle(body, uid, (n, a) => d.rpc('service_role', null, n, a), fetcher, process.env.ROBLOX_API_KEY); },
+  roblox(body, uid) { if (!uid) throw new UserError('Sign in first.'); if (String(body.action).startsWith('discord_')) return manage(body, uid, svc, discord, BOT, 'http://127.0.0.1:8787/discord'); return handle(body, uid, (n, a) => d.rpc('service_role', null, n, a), fetcher, process.env.ROBLOX_API_KEY); },
 };
 http.createServer(async (req, res) => {
   const send = (s, b) => { res.writeHead(s, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(b ?? null)); };

@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../local/db.mjs';
-import { handle } from '../supabase/functions/roblox/core.js';
+import { handle, UserError } from '../supabase/functions/roblox/core.js';
+import { interact, manage, tick, write } from '../supabase/functions/roblox/discord.js';
 
 const d = await openDb();
 const one = async (sql, p) => (await d.db.query(sql, p)).rows[0];
@@ -551,6 +552,61 @@ test('checking who has left the Roblox group', async () => {
   assert.deepEqual(await list(U.AlphaCO), ['Away']); assert.equal(await list(U.Away), undefined); groupStatus = 500; await denied(check(U.boss), /few minutes/); groupStatus = 403; await denied(check(U.boss), /in the group/); groupStatus = 200; assert.deepEqual(await list(U.boss), ['Away']);
   await denied(d.rpc('authenticated', U.boss, 'svc_save_group_check', { p_checked: [], p_absent: [] }), /permission denied/); await denied(d.rpc('authenticated', U.Away, 'svc_group_targets', { p_user: U.boss }), /permission denied/);
   assert.equal((await as(U.boss, 'action_summary', {})).absent, 1); inGroup.add(idOf('Away')); await check(U.boss); assert.deepEqual(await list(U.boss), []);
+});
+test('discord bot: connecting, posting, editing and buttons', async () => {
+  const pair = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']), hex = (b) => Buffer.from(b).toString('hex'), pub = hex(await crypto.subtle.exportKey('raw', pair.publicKey));
+  // refusals from the database arrive as ordinary messages, as they do in index.ts
+  const svc = (n, a) => d.rpc('service_role', null, n, a).catch((e) => { throw ['P0001', '42501'].includes(e.code) ? new UserError(e.message) : e; });
+  const posts = [], calls = []; let status = 200, guilds = [{ id: '55555', name: 'Test Server' }];
+  const discord = async (url, { method, body, headers }) => {
+    const j = (x, s = 200) => new Response(JSON.stringify(x), { status: s }), path = url.split('/api/v10')[1]; calls.push(method + ' ' + path); assert.equal(headers.Authorization, 'Bot secret');
+    if (url.includes('/memberships')) return fakeRoblox(url, {}); if (path === '/applications/@me') return j({ verify_key: pub }); if (path === '/users/@me/guilds') return j(guilds); if (path.endsWith('/channels')) return j([{ id: '77777', name: 'general', type: 0, position: 1 }, { id: '88888', name: 'voice', type: 2, position: 2 }]);
+    if (status !== 200) return j({ retry_after: 9, message: 'no' }, status); const m = JSON.parse(body), id = path.split('/')[4];
+    if (method === 'PATCH') { Object.assign(posts.find((p) => p.id === id), m); return j({ id }); } posts.push({ id: String(900 + posts.length), ...m }); return j({ id: posts.at(-1).id }); };
+  const adm = (u, body, token = 'secret') => manage(body, u, svc, discord, token, 'https://x.supabase.co/functions/v1/roblox/discord'), setup = () => as(U.boss, 'discord_setup', {}), queue = async () => (await one('select count(*)::int n from discord_outbox')).n;
+  const go = () => tick(svc, discord, 'secret', 'good'), again = () => d.db.query("update discord_outbox set not_before = now()"), last = () => posts.at(-1);
+  await d.db.query('update settings set roblox_group_id = null');
+  // nothing is queued until it is connected and a channel is chosen
+  await join('Gunner', 'Private', A1); await join('BigDave_x', 'Captain', A1); const g = await pid(U.Gunner); assert.equal(await queue(), 0);
+  await denied(adm(U.HQMan, { action: 'discord_connect', site: 'https://a.test/' }), /permission/); await denied(as(U.HQMan, 'discord_setup', {}), /permission/); await denied(adm(U.boss, { action: 'discord_channels' }), /Connect the bot/); await denied(adm(U.boss, { action: 'discord_connect', site: 'https://a.test/' }, ''), /DISCORD_BOT_TOKEN/);
+  guilds = []; await denied(adm(U.boss, { action: 'discord_connect', site: 'https://a.test/' }), /not in a Discord server/); guilds = [{ id: '55555', name: 'Test Server' }, { id: '2', name: 'Other' }]; assert.equal((await adm(U.boss, { action: 'discord_connect', site: 'https://a.test/' })).choose.length, 2);
+  await adm(U.boss, { action: 'discord_connect', site: 'https://a.test/', guild: '55555' }); assert.ok(calls.includes('PATCH /applications/@me')); assert.deepEqual((await adm(U.boss, { action: 'discord_channels' })).map((c) => c.name), ['general']);
+  await as(U.boss, 'change_rank', { p_id: g, p_rank: R.Corporal }); assert.equal(await queue(), 0);
+  const pick = (u, kind, template) => setup().then((s) => as(u, 'save_discord_channel', { p_kind: kind, p_channel: '77777', p_name: 'general', p_template: template ?? s.channels.find((c) => c.kind === kind).template }));
+  await denied(pick(U.HQMan, 'movement'), /permission/); await denied(pick(U.boss, 'movement', 'Hi {password}'), /cannot be used/); for (const c of (await setup()).channels) await pick(U.boss, c.kind);
+  // movements: a transfer with a new appointment is one message; values never become formatting
+  await as(U.boss, 'change_rank', { p_id: g, p_rank: R.Private, p_note: '@everyone *look*\nsecond line' }); await go(); assert.match(last().content, /Receiver: Pte Gunner\n> Submitter: Boss\n> Current Sub Unit: Alpha One\n> New Sub Unit: No change\n> Current Service Rank: Corporal\n> New Service Rank: Private\n> Reason: @everyone \\\*look\\\*\n> second line/); assert.deepEqual(last().allowed_mentions, { parse: [] });
+  let n = posts.length; const ap = await id('appointments', 'Section Commander'); await as(U.boss, 'change_posting', { p_id: g, p_unit: B, p_appointment: ap }); await go(); assert.equal(posts.length, n + 1); assert.match(last().content, /Current Sub Unit: Alpha One\n> New Sub Unit: Bravo Regiment\n> Current Service Rank: Private\n> New Service Rank: No change/); await as(U.boss, 'change_posting', { p_id: g, p_unit: A1, p_appointment: ap }); await go();
+  const course = await id('courses', 'Event basic'); await as(U.boss, 'award_training', { p_id: g, p_course: course }); await go(); assert.match(last().content, /Awardee: Pte Gunner\n> Awarder: Boss\n> Qualification\/Course: Event basic\n> Date Awarded: .*$/); await as(U.boss, 'award_training', { p_id: g, p_course: await id('courses', 'Event advanced') }); await go(); assert.match(last().content, /\n> Expiry Date: \d+ \w+ \d{4}$/); n = posts.length; await as(U.boss, 'remove_training', { p_record: (await one('select id from training_records where personnel_id = $1 limit 1', [g])).id, p_reason: 'Mistake' }); await go(); assert.equal(posts.length, n);
+  // leave only once approved, then the same message is edited
+  const soon = new Date(Date.now() + 3e8).toISOString().slice(0, 10); await as(U.Gunner, 'request_leave', { p_from: soon, p_to: soon, p_reason: 'Trip' }); await go(); assert.equal(posts.length, n); const lv = (await as(U.Gunner, 'my_actions', {})).leave[0].id;
+  await as(U.boss, 'decide_leave', { p_id: lv, p_approve: true }); await go(); assert.equal(posts.length, n + 1); await as(U.Gunner, 'end_leave', { p_id: lv }); await go(); assert.equal(posts.length, n + 1); assert.match(last().content, /RNR Notice[\s\S]*\*\*Cancelled\*\*$/);
+  // fines wait for approval; suspensions and warnings are straight away
+  const add = (k, o = {}) => as(U.HQMan, 'add_conduct', { p_id: g, p_kind: k, p_reason: 'Reasons', ...o }); n = posts.length; await add('fine'); await go(); assert.equal(posts.length, n); const f = (await as(U.boss, 'list_conduct', { p_person: g }))[0].id; await as(U.boss, 'decide_fine', { p_id: f, p_yes: true }); await as(U.boss, 'decide_fine', { p_id: f, p_yes: true }); await go(); assert.match(last().content, /\*\*Fine\*\*[\s\S]*Approved By: Boss/);
+  await add('warning', { p_level: 'rsm' }); await go(); assert.match(last().content, /\*\*RSM's Warning\*\*/); await add('awol'); await go(); assert.match(last().content, /AWOL/); await add('suspension', { p_investigation: 'Open' }); await go(); assert.match(last().content, /Investigations Status: Open\n> Deadline: None/); n = posts.length;
+  await as(U.HQMan, 'close_conduct', { p_id: (await as(U.boss, 'list_conduct', { p_person: g, p_kind: 'suspension' }))[0].id, p_reason: 'Cleared' }); await go(); assert.equal(posts.length, n); assert.match(last().content, /\*\*Lifted .*: Cleared\*\*$/);
+  const v = await as(U.HQMan, 'save_vacancy', { p_id: null, p_title: 'Driver', p_unit: A1 }); await go(); assert.match(last().content, new RegExp(`https://a.test/#/vacancies/${v}`)); await as(U.HQMan, 'save_vacancy', { p_id: v, p_title: 'Driver', p_unit: A1, p_open: false }); await go(); assert.match(last().content, /\*\*Closed\*\*$/);
+  // buttons
+  const press = async (who, type, custom_id, fields = {}, key = pair.privateKey) => { const body = JSON.stringify({ type, member: { user: { id: who } }, data: { custom_id, components: Object.entries(fields).map(([k, x]) => ({ type: 18, component: k === 'type' ? { custom_id: k, values: [x] } : { custom_id: k, value: x } })) } }), t = '1700000000'; return interact(body, hex(await crypto.subtle.sign('Ed25519', key, new TextEncoder().encode(t + body))), t, svc); };
+  for (const [u, dc] of [[U.Gunner, '1'], [U.BigDave_x, '2'], [U.HQMan, '3']]) await d.db.query("insert into auth.identities values ($1, 'discord', $2)", [u, dc]);
+  await as(U.boss, 'assign_role', { p_user: U.BigDave_x, p_role: ROLE['Officer Commanding'], p_unit: A1 }); await as(U.Gunner, 'request_discharge', { p_reason: 'Moving on' }); await go(); const m = last(), rid = (await one("select id from discharge_requests where personnel_id = $1", [g])).id;
+  assert.match(m.content, /Waiting for the OC/); assert.deepEqual(m.components[0].components.map((b) => b.label), ['Support', 'Deny']); const [yes, no] = m.components[0].components.map((b) => b.custom_id);
+  const fake = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']); assert.equal(await press('2', 3, yes, {}, fake.privateKey), null); assert.equal(await interact('{"type":1}', 'zz', '1', svc), null);
+  assert.match((await press('1', 3, yes)).data.content, /permission/); assert.match((await press('99', 3, yes)).data.content, /not linked/); assert.match((await press('2', 3, `dr:${rid}:co:y`)).data.content, /dealt with/); assert.match((await press('1', 5, yes, { note: 'me', type: 'other' })).data.content, /permission/);
+  const form = await press('2', 3, yes); assert.equal(form.type, 9); assert.equal(form.data.components.length, 2); assert.equal((await press('2', 3, no)).data.components.length, 1); assert.match((await press('2', 5, no, { note: '' })).data.content, /reason/);
+  const ans = await press('2', 5, yes, { note: 'Good lad', type: 'honourable' }); assert.equal(ans.type, 7); assert.match(ans.data.content, /Supported By: Capt BigDave\\_x\n> Type: Honourable\n> Supporters Recommendation: Good lad\n\*\*Waiting for the CO\*\*/); assert.equal((await one('select oc_by from discharge_requests where id = $1', [rid])).oc_by, U.BigDave_x);
+  await go(); assert.match(m.content, /Waiting for the CO/); assert.match((await press('2', 3, yes)).data.content, /dealt with/); const fin = m.components[0].components[0].custom_id; assert.match((await press('2', 3, fin)).data.content, /permission|someone else/); assert.equal((await press('3', 3, fin)).data.components[0].component.options[0].default, true);
+  const done = await press('3', 5, fin, { type: 'other' }); assert.match(done.data.content, /Approved by Col HQMan/); assert.deepEqual(done.data.components, []); assert.equal((await one('select status from personnel where id = $1', [g])).status, 'discharged'); await go();
+  // trouble: slow down without losing a try, give up after five real failures, then try again
+  const t = await pid(U.Away), warn = () => as(U.HQMan, 'add_conduct', { p_id: t, p_kind: 'awol', p_reason: 'Missing' }); n = posts.length; status = 429; await warn(); await go(); assert.deepEqual(await one("select status, attempts from discord_outbox order by id desc limit 1"), { status: 'waiting', attempts: 0 });
+  status = 403; for (let i = 0; i < 5; i++) { await again(); await go(); } let s = await setup(); assert.equal(s.failed.length, 1); assert.match(s.failed[0].error, /cannot post/); status = 200; await denied(as(U.HQMan, 'discord_failed', { p_retry: true }), /permission/); await as(U.boss, 'discord_failed', { p_retry: true }); await go(); assert.equal(posts.length, n + 1);
+  // the daily group check posts desertions
+  await d.db.query('update settings set roblox_group_id = 123'); await d.db.query('update group_check set checked_at = null, tried_at = null'); inGroup.clear(); for (const x of (await d.db.query("select roblox_id from personnel where status <> 'discharged'")).rows) inGroup.add(Number(x.roblox_id)); inGroup.delete(idOf('Away'));
+  await tick(svc, (u, o) => (u.includes('/memberships') ? fakeRoblox(u, o) : discord(u, o)), 'secret', 'good'); assert.match(last().content, /\*\*Desertion\*\*\n> Name: Pte Away/); n = posts.length; await go(); assert.equal(posts.length, n);
+  // locked down, and forgotten when someone is deleted
+  for (const [f, a] of [['svc_discord_decide', { p_discord: '3', p_id: 1, p_stage: 'co', p_yes: true, p_note: '' }], ['svc_discord_claim', {}], ['svc_discord_config', {}]]) await denied(d.rpc('authenticated', U.boss, f, a), /permission denied/);
+  await as(U.boss, 'delete_person', { p_id: g, p_confirm: 'Gunner', p_reason: 'Asked to be removed' }); assert.equal((await one("select count(*)::int n from discord_outbox o where o::text like '%Gunner%'")).n, 0);
+  await as(U.boss, 'discord_disconnect', {}); n = await queue(); await warn(); assert.equal(await queue(), n); assert.ok(write('{reason}'.repeat(8), { reason: 'x'.repeat(900), footer: 'y'.repeat(900) }).length <= 1990);
 });
 test('every change is logged, the log cannot be altered, and codes stay out of it', async () => {
   const l = await one("select * from audit_log where entity = 'personnel' and action = 'update' and actor_name = 'AlphaAdmin' limit 1");
