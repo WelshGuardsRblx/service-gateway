@@ -37,6 +37,7 @@ export async function seedDemo(d, hash) {
   await as(admin, 'change_rank', { p_id: memP, p_rank: R['Lance Corporal'], p_date: ago(90), p_note: 'Consistent attendance.' });
   await as(admin, 'award_training', { p_id: memP, p_course: c.MED1, p_date: ago(40) });
   const adj = await user('adjutant@demo.test', 'Demo_Adjutant', 900002), mem = await user('member@demo.test', 'Demo_Member', 900003);
+  await q("insert into auth.identities values ($1, 'discord', '333')", [mem]);
   for (const u of [adj, mem]) await as(admin, 'review_account', { p_user: u, p_decision: 'approve' });
   await as(admin, 'assign_role', { p_user: adj, p_role: RO['Regimental Administrator'], p_unit: kr });
   await user('recruit@demo.test', 'Demo_Recruit', 900004);

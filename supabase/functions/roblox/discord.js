@@ -58,10 +58,40 @@ export async function flush(rpc, fetcher, token) {
   }
   return sent;
 }
+/** One private message holding everything that is new for that person. */
+export function letter({ server, site, lines }) {
+  const link = (path) => `<${site}#${path}>`, end = `\n-# You can turn these messages off in your account: ${link('/account')}`;
+  // Lines that go to the same page share one link.
+  const pages = new Map(); for (const l of lines) pages.set(l.path, [...(pages.get(l.path) || []), plain(l.body)]);
+  const text = [`**${plain(server)}**`, ...[...pages].map(([path, all]) => `${all.join('\n')}\n${link(path)}`)].join('\n\n');
+  return { content: (text.length + end.length > 1990 ? `**${plain(server)}**\n\nThere are ${lines.length} updates for you.\n${link('/')}` : text) + end, allowed_mentions: QUIET };
+}
+/** Delivers private messages. Someone who blocks messages from the server simply does not get them. */
+export async function flushDms(rpc, fetcher, token) {
+  let sent = 0;
+  for (let round = 0; round < 6; round++) {
+    const batch = await rpc('svc_discord_dm_claim', { p_limit: 8 }); if (!batch.length) return sent;
+    let stop = 0;
+    for (const m of batch) {
+      if (stop) { await rpc('svc_discord_dm_retry', { p_ids: m.ids, p_wait: stop, p_counts: false }); continue; }
+      try {
+        const room = await call(token, fetcher, 'POST', '/users/@me/channels', { recipient_id: m.to });
+        await call(token, fetcher, 'POST', `/channels/${room.id}/messages`, letter(m)); await rpc('svc_discord_dm_done', { p_ids: m.ids }); sent++;
+      } catch (e) {
+        if (!(e instanceof DiscordError)) throw e;
+        if ([400, 403, 404].includes(e.status)) { await rpc('svc_discord_dm_done', { p_ids: m.ids }); continue; }
+        if (e.status === 429) stop = e.wait;
+        await rpc('svc_discord_dm_retry', { p_ids: m.ids, p_wait: e.wait || 60, p_counts: e.status !== 429 });
+      }
+    }
+    if (stop) return sent;
+  }
+  return sent;
+}
 /** Called by the database whenever something is queued, and every five minutes. Safe for anyone to call: it only delivers what is already waiting. */
 export async function tick(rpc, fetcher, token, robloxKey) {
   if (!(await rpc('svc_discord_config', {})).connected_at) return;
-  await flush(rpc, fetcher, token);
+  await flush(rpc, fetcher, token); await flushDms(rpc, fetcher, token);
   if (await rpc('svc_group_due', {})) { try { await checkGroup(rpc, null, robloxKey, fetcher); } catch (e) { if (!(e instanceof UserError)) throw e; console.warn('Group check:', e.message); } await flush(rpc, fetcher, token); }
 }
 
@@ -122,6 +152,6 @@ export async function manage({ action, ...input }, userId, rpc, fetcher, token, 
     await call(token, fetcher, 'POST', `/channels/${c.id}/messages`, { content: write(String(input.template || '').slice(0, 1500), { ...sample, footer: 'This is a test. Nothing has happened.' }), allowed_mentions: QUIET });
     return { ok: true };
   }
-  if (action === 'discord_send') return { sent: await flush(rpc, fetcher, token) };
+  if (action === 'discord_send') return { sent: (await flush(rpc, fetcher, token)) + (await flushDms(rpc, fetcher, token)) };
   throw new UserError('Unknown request.');
 }

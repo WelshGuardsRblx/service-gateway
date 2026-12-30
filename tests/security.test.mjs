@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../local/db.mjs';
 import { handle, UserError } from '../supabase/functions/roblox/core.js';
-import { interact, manage, tick, write } from '../supabase/functions/roblox/discord.js';
+import { interact, letter, manage, tick, write } from '../supabase/functions/roblox/discord.js';
 
 const d = await openDb();
 const one = async (sql, p) => (await d.db.query(sql, p)).rows[0];
@@ -554,6 +554,7 @@ test('checking who has left the Roblox group', async () => {
   assert.equal((await as(U.boss, 'action_summary', {})).absent, 1); inGroup.add(idOf('Away')); await check(U.boss); assert.deepEqual(await list(U.boss), []);
 });
 test('discord bot: connecting, posting, editing and buttons', async () => {
+  await d.db.query('update discord_config set dms = false where id = 1'); // private messages have their own test
   const pair = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']), hex = (b) => Buffer.from(b).toString('hex'), pub = hex(await crypto.subtle.exportKey('raw', pair.publicKey));
   // refusals from the database arrive as ordinary messages, as they do in index.ts
   const svc = (n, a) => d.rpc('service_role', null, n, a).catch((e) => { throw ['P0001', '42501'].includes(e.code) ? new UserError(e.message) : e; });
@@ -607,6 +608,44 @@ test('discord bot: connecting, posting, editing and buttons', async () => {
   for (const [f, a] of [['svc_discord_decide', { p_discord: '3', p_id: 1, p_stage: 'co', p_yes: true, p_note: '' }], ['svc_discord_claim', {}], ['svc_discord_config', {}]]) await denied(d.rpc('authenticated', U.boss, f, a), /permission denied/);
   await as(U.boss, 'delete_person', { p_id: g, p_confirm: 'Gunner', p_reason: 'Asked to be removed' }); assert.equal((await one("select count(*)::int n from discord_outbox o where o::text like '%Gunner%'")).n, 0);
   await as(U.boss, 'discord_disconnect', {}); n = await queue(); await warn(); assert.equal(await queue(), n); assert.ok(write('{reason}'.repeat(8), { reason: 'x'.repeat(900), footer: 'y'.repeat(900) }).length <= 1990);
+});
+test('discord private messages: right person, right link, never the reason, and easy to turn off', async () => {
+  const svc = (n, a) => d.rpc('service_role', null, n, a), sent = []; let status = 200;
+  const discord = async (url, { body }) => { const j = (x, s = 200) => new Response(JSON.stringify(x), { status: s }), b = JSON.parse(body); if (url.endsWith('/users/@me/channels')) return j({ id: 'dm' + b.recipient_id }); if (status !== 200) return j({ retry_after: 4 }, status); sent.push({ to: url.match(/dm(\d+)/)?.[1], text: b.content, mentions: b.allowed_mentions }); return j({ id: '1' }); };
+  const go = async () => { sent.length = 0; await tick(svc, discord, 'secret', 'good'); return sent.map((m) => [m.to, m.text]); }, waiting = async () => (await one('select count(*)::int n from discord_dms')).n;
+  await d.db.query("update discord_config set dms = true, connected_at = now(), guild_name = 'WG', site_url = 'https://a.test/' where id = 1"); await d.db.query('update discord_channels set channel_id = null'); await d.db.query('update settings set roblox_group_id = null');
+  await join('Bugler', 'Private', A1); await join('Quiet', 'Private', A1); await join('Clerk', 'Sergeant', A); const b = await pid(U.Bugler), q = await pid(U.Quiet);
+  await d.db.query("insert into auth.identities values ($1, 'discord', '71'), ($2, 'discord', '72')", [U.Bugler, U.Clerk]); await d.db.query('delete from discord_dms'); await as(U.boss, 'assign_role', { p_user: U.Clerk, p_role: ROLE.Headquarters });
+  assert.match((await go())[0][1], /given the Headquarters role\.\n<https:\/\/a\.test\/#\/account>/);
+  // several changes at once make one message, with each page linked once
+  await as(U.boss, 'change_rank', { p_id: b, p_rank: R.Corporal, p_note: 'secret reason' }); await as(U.boss, 'add_conduct', { p_id: b, p_kind: 'awol', p_reason: 'private matter' }); await as(U.boss, 'change_rank', { p_id: q, p_rank: R.Corporal });
+  let m = await go(); assert.equal(m.length, 1); assert.equal(m[0][0], '71'); assert.match(m[0][1], /^\*\*WG\*\*\n\nYour service record was updated: Private to Corporal\.\nYou have been given an AWOL notice\.\n<https:\/\/a\.test\/#\/record>\n-# You can turn/); assert.doesNotMatch(m[0][1], /secret|private matter/); assert.deepEqual(sent[0].mentions, { parse: [] }); assert.deepEqual(await go(), []); assert.equal(await waiting(), 0);
+  // applications and comments, both ways, and never to the person who did it
+  const app1 = await as(U.Bugler, 'submit_application', { p_type: 'amendment', p_statement: 'My join date is wrong' }); assert.deepEqual(await go(), []);
+  await as(U.Clerk, 'comment_application', { p_id: app1, p_body: 'hush hush' }); m = await go(); assert.deepEqual(m.map((x) => x[0]), ['71']); assert.match(m[0][1], new RegExp(`Clerk left a message on your application\\.\\n<https://a.test/#/applications/${app1}>`)); assert.doesNotMatch(m[0][1], /hush/);
+  await as(U.Bugler, 'comment_application', { p_id: app1, p_body: 'Here you go' }); m = await go(); assert.deepEqual(m.map((x) => x[0]), ['72']); assert.match(m[0][1], /Bugler replied/);
+  await as(U.Clerk, 'decide_application', { p_id: app1, p_decision: 'request_info', p_note: 'What date?' }); m = await go(); assert.equal((m[0][1].match(/application/g) || []).length, 2); assert.match(m[0][1], /needs more information/); await as(U.Clerk, 'decide_application', { p_id: app1, p_decision: 'approve' }); assert.match((await go())[0][1], /record correction application was approved/);
+  // a fine stays secret until approved; the issuer hears the outcome
+  await as(U.Clerk, 'add_conduct', { p_id: b, p_kind: 'fine', p_reason: 'Scruffy' }); assert.deepEqual(await go(), []); const f = (await as(U.boss, 'list_conduct', { p_person: b, p_kind: 'fine' }))[0].id; await as(U.boss, 'decide_fine', { p_id: f, p_yes: true }); assert.deepEqual(await go(), []); await as(U.boss, 'decide_fine', { p_id: f, p_yes: true });
+  m = Object.fromEntries(await go()); assert.match(m[71], /You have been given a fine/); assert.match(m[72], /fine you issued to Cpl Bugler was approved/);
+  // leave, courses and vacancies
+  const day = (n) => new Date(Date.now() + n * 864e5).toISOString(); await as(U.Bugler, 'request_leave', { p_from: day(9).slice(0, 10), p_to: day(10).slice(0, 10) }); await as(U.Clerk, 'decide_leave', { p_id: (await as(U.Bugler, 'my_actions', {})).leave[0].id, p_approve: false, p_note: 'Too busy' }); m = await go(); assert.match(m[0][1], /leave request was denied/); assert.doesNotMatch(m[0][1], /busy/);
+  const ev = (o) => as(U.HQMan, 'save_course_event', { p_id: null, p_title: 'Band night', p_category: 'training', p_booking: 'automatic', p_starts_at: day(5), ...o }), e = await ev({}); await as(U.Bugler, 'book_course', { p_event: e }); assert.deepEqual(await go(), []); await ev({ p_id: e, p_starts_at: day(6) }); assert.match((await go())[0][1], /Band night has moved to a new date/); await as(U.HQMan, 'cancel_course_event', { p_id: e, p_reason: 'Rain' }); assert.match((await go())[0][1], /cancelled/);
+  const v = await as(U.HQMan, 'save_vacancy', { p_id: null, p_title: 'Drummer', p_unit: A1 }); await as(U.Bugler, 'apply_vacancy', { p_id: v, p_statement: 'I can play the drums' }); await as(U.HQMan, 'decide_vacancy', { p_id: (await as(U.HQMan, 'vacancy', { p_id: v })).applicants[0].id, p_accept: true }); assert.match((await go())[0][1], new RegExp(`Drummer was accepted\\.\\n<https://a.test/#/vacancies/${v}>`));
+  await as(U.boss, 'edit_personnel', { p_id: b, p_number: null, p_status: 'active', p_enlisted: '2020-01-01', p_note: '' }).catch(() => d.db.query("update personnel set enlisted_on = '2020-01-01' where id = $1", [b])); assert.match((await go())[0][1], /service details were changed/);
+  // Discord trouble: slowed down is tried again, closed DMs are dropped quietly, five failures give up
+  const nudge = () => as(U.boss, 'add_service_note', { p_id: b, p_summary: 'Commended', p_note: '', p_date: day(0).slice(0, 10) }); status = 429; await nudge(); await go(); assert.deepEqual(await one('select status, attempts from discord_dms'), { status: 'waiting', attempts: 0 });
+  await d.db.query('update discord_dms set not_before = now()'); status = 403; await go(); assert.equal(await waiting(), 0); status = 500; await nudge(); for (let i = 0; i < 5; i++) { await d.db.query('update discord_dms set not_before = now()'); await go(); } assert.equal(await waiting(), 0); status = 200;
+  // switches
+  await nudge(); await as(U.Bugler, 'set_my_discord_dms', { p_on: false }); assert.equal(await waiting(), 0); await nudge(); assert.deepEqual(await go(), []); await as(U.Bugler, 'set_my_discord_dms', { p_on: true }); await denied(as(U.HQMan, 'set_all_discord_dms', { p_on: false }), /permission/); await as(U.boss, 'set_all_discord_dms', { p_on: false }); await nudge(); assert.equal(await waiting(), 0); await as(U.boss, 'set_all_discord_dms', { p_on: true });
+  await denied(d.rpc('authenticated', U.boss, 'svc_discord_dm_claim', {}), /permission denied/); await nudge(); assert.equal(await waiting(), 1); await as(U.boss, 'discharge', { p_id: b, p_date: day(0).slice(0, 10), p_reason: 'Left' }); await as(U.boss, 'delete_person', { p_id: b, p_confirm: 'Bugler', p_reason: 'Asked to be removed' }); assert.equal(await waiting(), 0);
+  assert.ok(letter({ server: 'W', site: 'https://a.test/', lines: Array.from({ length: 10 }, (_, i) => ({ body: 'x'.repeat(390), path: '/' + i })) }).content.length < 2000); await as(U.boss, 'discord_disconnect', {});
+});
+test('every update and delete says which rows it means, because Supabase refuses any that do not', async () => {
+  const bad = [];
+  for (const f of (await d.db.query("select p.proname as name, p.prosrc as src from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public','app')")).rows)
+    for (const s of f.src.replace(/--.*$/gm, '').split(';')) for (const m of s.matchAll(/(?<!for |do )\bupdate\s+[a-z_.]+(\s+[a-z])?\s+set\b|\bdelete\s+from\b/gi)) if (!/\bwhere\b/i.test(s.slice(m.index))) bad.push(`${f.name}: ${m[0]}`);
+  assert.deepEqual(bad, []);
 });
 test('every change is logged, the log cannot be altered, and codes stay out of it', async () => {
   const l = await one("select * from audit_log where entity = 'personnel' and action = 'update' and actor_name = 'AlphaAdmin' limit 1");
