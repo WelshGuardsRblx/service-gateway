@@ -36,7 +36,13 @@ Deno.serve(async (req) => {
     const { data, error } = await admin.auth.getUser(token);
     if (error || !data.user) return reply({ error: 'Sign in first.' }, 401);
     const input = await req.json();
-    if (String(input.action).startsWith('discord_')) return reply(await manage(input, data.user.id, rpc, fetch, env('DISCORD_BOT_TOKEN'), botUrl));
+    if (String(input.action).startsWith('discord_')) {
+      try { return reply(await manage(input, data.user.id, rpc, fetch, env('DISCORD_BOT_TOKEN'), botUrl)); } catch (e) {
+        if (e instanceof UserError) throw e;
+        console.error(e); // only system administrators get this far, so say what went wrong
+        return reply({ error: `Something went wrong: ${String((e as { message?: string })?.message ?? e).slice(0, 200)}` }, 500);
+      }
+    }
     return reply(await handle(input, data.user.id, rpc, fetch, env('ROBLOX_API_KEY')));
   } catch (e) {
     if (e instanceof UserError) return reply({ error: e.message }, 400);
