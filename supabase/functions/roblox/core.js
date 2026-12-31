@@ -65,8 +65,8 @@ export async function checkGroup(rpc, userId, key, fetcher) {
   const { group_id: group, people } = await rpc('svc_group_targets', { p_user: userId });
   const inGroup = await members(group, key, fetcher), absent = people.filter((id) => !inGroup.has(Number(id)));
   if (people.length && absent.length === people.length) throw new UserError('Nobody on the website is in that Roblox group, so the group ID is probably wrong. Nothing was changed.');
-  await rpc('svc_save_group_check', { p_checked: people, p_absent: absent });
-  return { ok: true, checked: people.length, absent: absent.length };
+  const done = await rpc('svc_save_group_check', { p_checked: people, p_absent: absent });
+  return { ok: true, checked: people.length, absent: absent.length - (done?.discharged || 0), discharged: done?.discharged || 0 };
 }
 
 /** rpc(name, args) must run as the service role. userId must already be authenticated. */

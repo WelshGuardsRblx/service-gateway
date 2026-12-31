@@ -66,11 +66,13 @@ function EventStatus({ e }) {
   if (!e.bookings_open) return <span className="status">Closed</span>;
   return e.places && e.taken >= e.places ? <span className="status warn">Full</span> : <span className="status good">Open</span>;
 }
+/** Links to an event, or just shows it to people with basic access, who cannot open event pages. */
+const Open = ({ id, ...p }) => (useApp().me.basic ? <div className="card" {...p} /> : <Link to={`/courses/${id}`} {...p} />);
 function Cards({ rows }) {
   const badges = useBadges();
-  return <ul className="event-cards">{rows.map((e) => <li key={e.id}><Link to={`/courses/${e.id}`}><div className="photo"><Header e={e} badge={badges[e.course_id]} /></div>
+  return <ul className="event-cards">{rows.map((e) => <li key={e.id}><Open id={e.id}><div className="photo"><Header e={e} badge={badges[e.course_id]} /></div>
     <div className="head"><span className={`dot ${e.course_id ? 'course' : ''}`} aria-hidden="true">{e.course_id ? 'C' : 'E'}</span><div className="grow"><h3>{e.name}</h3><p className="muted">{typeName(e)}</p></div><EventStatus e={e} /></div>
-    <div className="info">{e.summary && <p className="summary">{e.summary}</p>}{e.waiting > 0 && <p><span className="status warn">{e.waiting} {new Date(e.starts_at) > new Date() ? 'to approve' : e.waiting === 1 ? 'result due' : 'results due'}</span></p>}<p className="muted foot">{span(e)}<br />{[e.unit || (e.course_id ? null : 'Whole organisation'), e.location].filter(Boolean).join(', ') || (e.director && `Run by ${e.director}`)}</p></div></Link></li>)}</ul>;
+    <div className="info">{e.summary && <p className="summary">{e.summary}</p>}{e.waiting > 0 && <p><span className="status warn">{e.waiting} {new Date(e.starts_at) > new Date() ? 'to approve' : e.waiting === 1 ? 'result due' : 'results due'}</span></p>}<p className="muted foot">{span(e)}<br />{[e.unit || (e.course_id ? null : 'Whole organisation'), e.location].filter(Boolean).join(', ') || (e.director && `Run by ${e.director}`)}</p></div></Open></li>)}</ul>;
 }
 
 export function Courses() {
@@ -99,7 +101,7 @@ export function CalendarPage() {
     <div className="calendar"><div className="week-days" aria-hidden="true">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((n) => <span key={n}>{n}</span>)}</div>
       <div className="days">{days.map((x) => { const list = on(x), n = list.length; return <div key={x.getTime()} className={['day', x.getMonth() !== m && 'other', sameDay(x, now) && 'today', sameDay(x, day) && 'on'].filter(Boolean).join(' ')}>
         <button className="pick-day" aria-pressed={sameDay(x, day)} aria-label={`${long(x)}, ${n ? `${n} planned` : 'nothing planned'}`} onClick={() => setDay(x)}><span>{x.getDate()}</span></button>
-        {n > 0 && <ul>{list.slice(0, n > 3 ? 2 : 3).map((e) => <li key={e.id}><Link className={`chip ${e.course_id ? 'course' : ''} ${e.cancelled ? 'off' : ''}`} to={`/courses/${e.id}`} title={`${e.name}, ${span(e)}`}>{sameDay(new Date(e.starts_at), x) && <b>{clock(e.starts_at)}</b>} {e.name}</Link></li>)}{n > 3 && <li><button className="link more" onClick={() => setDay(x)}>{n - 2} more</button></li>}</ul>}</div>; })}</div></div>
+        {n > 0 && <ul>{list.slice(0, n > 3 ? 2 : 3).map((e) => <li key={e.id}><Open id={e.id} className={`chip ${e.course_id ? 'course' : ''} ${e.cancelled ? 'off' : ''}`} title={`${e.name}, ${span(e)}`}>{sameDay(new Date(e.starts_at), x) && <b>{clock(e.starts_at)}</b>} {e.name}</Open></li>)}{n > 3 && <li><button className="link more" onClick={() => setDay(x)}>{n - 2} more</button></li>}</ul>}</div>; })}</div></div>
     <p className="key muted"><span className="swatch" /> Event <span className="swatch course" /> Course</p>
     <h2 className="day-title">{long(day)}</h2>{chosen.length ? <Cards rows={chosen} /> : <Panel><Empty>{d.data ? 'Nothing planned for this day.' : 'Loading…'}</Empty></Panel>}</Page>;
 }

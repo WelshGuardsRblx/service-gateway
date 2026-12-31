@@ -4,7 +4,7 @@ import { LogOut, Menu, X } from 'lucide-react';
 import { auth, configured, roblox, rpc, select } from './lib/api.js';
 import { App, Avatar, Form, Modal, Page, Panel, useApp } from './lib/ui.jsx';
 import { forgetBadges } from './lib/badges.jsx';
-import { AREAS, modules } from './modules/index.js';
+import { AREAS, visible } from './modules/index.js';
 import { Onboarding, SignIn } from './Access.jsx';
 
 export default function Root() {
@@ -41,7 +41,7 @@ export default function Root() {
 function Shell() {
   const app = useApp(), { me } = app, [open, setOpen] = useState(false), loc = useLocation();
   useEffect(() => { setOpen(false); window.scrollTo(0, 0); }, [loc.pathname]);
-  const mine = modules.filter((m) => !m.show || m.show(app));
+  const mine = visible(app);
   return (<div className="shell">
     <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main').focus(); }}>Skip to content</a>
     <div className="topbar"><button className="icon" onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Menu">{open ? <X /> : <Menu />}</button><strong>{me.settings.site_name}</strong></div>

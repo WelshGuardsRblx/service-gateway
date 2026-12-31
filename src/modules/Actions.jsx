@@ -97,13 +97,13 @@ export function DischargeAdmin() {
 
 export function Desertions() {
   const app = useApp(), d = useData(() => rpc('list_absences')), [busy, setBusy] = useState(false), [err, setErr] = useState('');
-  const check = async (quiet) => { setBusy(true); setErr(''); try { const r = await roblox('check_group'); await d.reload(); if (!quiet) app.toast(`Checked ${r.checked} people. ${r.absent || 'Nobody'} not in the group.`); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
+  const check = async (quiet) => { setBusy(true); setErr(''); try { const r = await roblox('check_group'); await d.reload(); if (!quiet) app.toast(`Checked ${r.checked} people. ${r.absent || 'Nobody'} not in the group.${r.discharged ? ` ${r.discharged} discharged for desertion.` : ''}`); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
   // Checks by itself when the last one is getting old.
   const stale = d.data?.group_id && (!d.data.checked_at || Date.now() - new Date(d.data.checked_at) > 72e6);
   useEffect(() => { if (stale) check(true); }, [stale]); // eslint-disable-line react-hooks/exhaustive-deps
   return <Page title="Desertions" intro="People who are on this website but have left the Roblox group." actions={d.data?.group_id && <button className="btn" disabled={busy} onClick={() => check(false)}>{busy ? 'Checking…' : 'Check now'}</button>}>{err && <div className="alert bad" role="alert">{err}</div>}
     <Load from={d}>{(x) => (!x.group_id ? <div className="alert">{app.sys ? <>Add your Roblox group ID in <Link to="/admin/settings">Settings</Link> to use this.</> : 'A system administrator needs to add the Roblox group ID in Settings first.'}</div>
-      : <><Panel flush><List rows={x.people} empty={x.checked_at ? 'Everyone on the website is in the group.' : 'Not checked yet.'}>{(p) => <Row key={p.personnel_id} p={p} side={<Link className="btn" to={`/admin/personnel/${p.personnel_id}`}>Open record</Link>}><p className="muted">First noticed {date(p.noticed_on)}</p></Row>}</List></Panel>{x.checked_at && <p className="muted">Last checked {time(x.checked_at)}. Nobody is discharged automatically.</p>}</>)}</Load></Page>;
+      : <>{x.held > 0 && <div className="alert bad" role="alert">{x.held} people were due to be discharged at once. That is unusual and could be a Roblox problem, so nobody was. Check the list, then discharge them from their records.</div>}<Panel flush><List rows={x.people} empty={x.checked_at ? 'Everyone on the website is in the group.' : 'Not checked yet.'}>{(p) => <Row key={p.personnel_id} p={p} side={<Link className="btn" to={`/admin/personnel/${p.personnel_id}`}>Open record</Link>}><p className="muted">First noticed {date(p.noticed_on)}. {p.block ? `${p.block}.` : `Discharged after ${time(p.due_at)} if still missing.`}</p></Row>}</List></Panel>{x.checked_at && <p className="muted">Last checked {time(x.checked_at)}. {x.auto ? 'People who leave the group are dishonourably discharged for desertion a day after it is noticed, unless they rejoin.' : 'Nobody is discharged automatically.'}</p>}</>)}</Load></Page>;
 }
 
 // ───────────── Vacancies ─────────────

@@ -59,5 +59,6 @@ export async function seedDemo(d, hash) {
   await post(admin, { p_title: 'Exercise Winter Shield', p_category: 'operation', p_starts_at: inDays(7), p_minutes: 2880, p_details: 'A two-day exercise for the whole organisation.' });
   const ocu = await user('oc@demo.test', 'Harrow_Lane', 900011); await as(admin, 'review_account', { p_user: ocu, p_decision: 'approve' }); await as(admin, 'assign_role', { p_user: ocu, p_role: RO['Officer Commanding'], p_unit: a });
   await as(admin, 'save_item', { p_table: 'settings', p_id: 1, p_data: { roblox_group_id: 123456 } });
+  await q('insert into group_seen (personnel_id) select id from personnel where roblox_id = 900023');
   await as(adj, 'save_vacancy', { p_id: null, p_title: 'Section Commander, B Company', p_unit: b, p_appointment: AP['Section Commander'], p_min_rank: R['Lance Corporal'], p_details: 'Leads a section of eight on training nights and exercises.', p_closes_on: ago(-14) });
 }

@@ -1,4 +1,5 @@
 // Every part of the system is listed here. To add a feature, write a page and add one entry.
+// full: hidden from people with basic access (the database enforces it too).
 // key: also used for favourites. area: sidebar heading. show(app): who sees it. launcher: tile colour.
 import { Archive as Box, Award, BookOpen, Bot, Briefcase, Building2, CalendarDays, CalendarRange, ClipboardCheck, ClipboardList, DoorOpen, Gauge, Gavel, Home as HomeIcon, IdCard, Link2, Megaphone, Network, Newspaper, Palmtree, ScrollText, Settings as Cog, ShieldCheck, SquareUser, TrendingUp, UserCheck, UserX, Users, ContactRound } from 'lucide-react';
 import Home from './Home.jsx';
@@ -21,16 +22,16 @@ export const modules = [
   { key: 'my-career', name: 'My Career', path: '/career', area: S, icon: TrendingUp, page: MyCareer, launcher: 'green' },
   { key: 'my-training', name: 'My Training', path: '/training', area: S, icon: Award, page: MyTraining, launcher: 'charcoal' },
   { key: 'calendar', name: 'Calendar', path: '/calendar', area: S, icon: CalendarDays, page: CalendarPage, launcher: 'navy' },
-  { key: 'courses', name: 'Events and courses', path: '/courses', area: S, icon: CalendarRange, page: Courses, launcher: 'green', extra: [{ path: '/courses/:id', page: CoursePage }] },
-  { key: 'my-applications', name: 'My Applications', path: '/applications', area: S, icon: ClipboardList, page: MyApplications, launcher: 'steel', extra: [{ path: '/applications/:id', page: ApplicationPage }] },
+  { key: 'courses', full: true, name: 'Events and courses', path: '/courses', area: S, icon: CalendarRange, page: Courses, launcher: 'green', extra: [{ path: '/courses/:id', page: CoursePage }] },
+  { key: 'my-applications', full: true, name: 'My Applications', path: '/applications', area: S, icon: ClipboardList, page: MyApplications, launcher: 'steel', extra: [{ path: '/applications/:id', page: ApplicationPage }] },
   { key: 'leave', name: 'Leave and discharge', path: '/leave', area: S, icon: Palmtree, page: MyActions, launcher: 'charcoal' },
-  { key: 'vacancies', name: 'Vacancies', path: '/vacancies', area: S, icon: Briefcase, page: Vacancies, launcher: 'navy', extra: [{ path: '/vacancies/:id', page: VacancyPage }] },
-  { key: 'notices', name: 'Notices', path: '/modnet/notices', area: M, icon: Megaphone, page: Notices, launcher: 'green' },
-  { key: 'directory', name: 'Directory', path: '/modnet/directory', area: M, icon: ContactRound, page: Directory, launcher: 'navy' },
+  { key: 'vacancies', full: true, name: 'Vacancies', path: '/vacancies', area: S, icon: Briefcase, page: Vacancies, launcher: 'navy', extra: [{ path: '/vacancies/:id', page: VacancyPage }] },
+  { key: 'notices', full: true, name: 'Notices', path: '/modnet/notices', area: M, icon: Megaphone, page: Notices, launcher: 'green' },
+  { key: 'directory', full: true, name: 'Directory', path: '/modnet/directory', area: M, icon: ContactRound, page: Directory, launcher: 'navy' },
   { key: 'chain', name: 'Chain of Command', path: '/modnet/chain', area: M, icon: Network, page: Chain, launcher: 'steel' },
   { key: 'personalities', name: 'Battalion Personalities', path: '/modnet/personalities', area: M, icon: SquareUser, page: Personalities, launcher: 'green' },
   { key: 'publications', name: 'Publications', path: '/modnet/publications', area: M, icon: BookOpen, page: Publications, launcher: 'charcoal', extra: [{ path: '/modnet/publications/:id', page: PublicationPage }] },
-  { key: 'links', name: 'Links', path: '/modnet/links', area: M, icon: Link2, page: Links, launcher: 'navy' },
+  { key: 'links', full: true, name: 'Links', path: '/modnet/links', area: M, icon: Link2, page: Links, launcher: 'navy' },
   { key: 'admin', name: 'Overview', tile: 'Admin Panel', path: '/admin', area: A, icon: Gauge, page: AdminHome, launcher: 'charcoal', show: any('personnel.view', 'accounts.review', 'applications.review') },
   { key: 'personnel', name: 'Personnel', path: '/admin/personnel', area: A, icon: Users, page: PersonnelList, launcher: 'navy', show: any('personnel.view'), extra: [{ path: '/admin/personnel/:id', page: PersonnelPage }] },
   { key: 'archive', name: 'Archive', path: '/admin/archive', area: A, icon: Box, page: ArchiveList, launcher: 'steel', show: any('personnel.view') },
@@ -47,3 +48,4 @@ export const modules = [
   { key: 'discord', name: 'Discord bot', path: '/admin/discord', area: A, icon: Bot, page: Discord, launcher: 'navy', show: (a) => a.sys },
   { key: 'settings', name: 'Settings', path: '/admin/settings', area: A, icon: Cog, page: Settings, launcher: 'navy', show: (a) => a.sys },
 ];
+export const visible = (app) => modules.filter((m) => !(m.full && app.me.basic) && (!m.show || m.show(app)));
