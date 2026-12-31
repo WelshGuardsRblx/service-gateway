@@ -4,6 +4,7 @@ import { LogOut, Menu, X } from 'lucide-react';
 import { auth, configured, roblox, rpc, select } from './lib/api.js';
 import { App, Avatar, Form, Modal, Page, Panel, useApp } from './lib/ui.jsx';
 import { forgetBadges } from './lib/badges.jsx';
+import { ThemeButton, setTheme, useThemeChoice } from './lib/theme.jsx';
 import { AREAS, visible } from './modules/index.js';
 import { Onboarding, SignIn } from './Access.jsx';
 
@@ -48,7 +49,7 @@ function Shell() {
     <aside className={open ? 'open' : ''}>
       <div className="brand"><img src="./icon.svg" alt="" width="36" height="36" /><div><strong>{me.settings.site_name}</strong><span>{me.settings.group_name}</span></div></div>
       <nav aria-label="Main">{AREAS.map((a) => { const list = mine.filter((m) => m.area === a && !m.hidden); return list.length > 0 && <div key={a}><h2>{a}</h2>{list.map((m) => <NavLink key={m.key} to={m.path} end={m.path === '/' || m.path === '/admin'}><m.icon size={18} aria-hidden="true" />{m.name}</NavLink>)}</div>; })}</nav>
-      <div className="whoami"><Avatar src={me.account.avatar_url} name={me.account.roblox_username} /><div><strong>{me.account.roblox_username}</strong><NavLink to="/account">My account</NavLink></div><button className="icon" onClick={auth.signOut} aria-label="Sign out" title="Sign out"><LogOut size={18} /></button></div>
+      <div className="whoami"><Avatar src={me.account.avatar_url} name={me.account.roblox_username} /><div><strong>{me.account.roblox_username}</strong><NavLink to="/account">My account</NavLink></div><ThemeButton /><button className="icon" onClick={auth.signOut} aria-label="Sign out" title="Sign out"><LogOut size={18} /></button></div>
     </aside>
     <main id="main" tabIndex={-1}><div className="content"><Routes>
       {mine.flatMap((m) => [m, ...(m.extra || [])].map((r) => <Route key={r.path} path={r.path} element={<r.page />} />))}
@@ -58,10 +59,11 @@ function Shell() {
 }
 
 function Account() {
-  const { me, reload, toast } = useApp(), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const theme = useThemeChoice(), { me, reload, toast } = useApp(), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   return <Page title="My account"><Panel title="Roblox profile" actions={<button className="btn" disabled={busy} onClick={async () => { setBusy(true); setErr(''); try { await roblox('refresh'); await reload(); toast('Profile updated from Roblox.'); } catch (e) { setErr(e.message); } setBusy(false); }}>{busy ? 'Updating…' : 'Update from Roblox'}</button>}>
     <div className="person"><Avatar src={me.account.avatar_url} name={me.account.roblox_username} size={56} /><div><strong>{me.account.roblox_username}</strong><br /><span className="muted">User ID {me.account.roblox_id}</span></div></div>{err && <div className="alert bad" role="alert">{err}</div>}</Panel>
     <Panel title="Access">{me.roles.length ? <ul>{me.roles.map((r, i) => <li key={i}>{r.name}, {r.unit || 'whole organisation'}</li>)}</ul> : <p>Member</p>}</Panel>
+    <Panel title="Appearance"><div className="field"><label htmlFor="theme">Colours</label><select id="theme" value={theme} onChange={(e) => setTheme(e.target.value)}><option value="device">Same as my device</option><option value="light">Light</option><option value="dark">Dark</option></select><p className="help">Remembered on this device only.</p></div></Panel>
     <Panel title="Discord messages"><label className="check"><input type="checkbox" checked={me.account.discord_dms} disabled={busy} onChange={async (e) => { const on = e.target.checked; setBusy(true); try { await rpc('set_my_discord_dms', { p_on: on }); await reload(); toast(on ? 'Discord messages turned on.' : 'Discord messages turned off.'); } catch (x) { setErr(x.message); } setBusy(false); }} />Message me on Discord when my record, a request or an application changes</label><p className="help">You need to have signed in with Discord, and to allow direct messages from members of the server.</p></Panel>
     <Panel title="Change password"><Form key={me.account.user_id} submit="Change password" fields={[{ name: 'p', label: 'New password', type: 'password', required: true, minLength: 10, autoComplete: 'new-password', help: 'At least 10 characters. Do not use your Roblox password.' }]} onSubmit={async ({ p }) => { await auth.setPassword(p); toast('Password changed.'); }} /></Panel></Page>;
 }

@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { auth, roblox, rpc } from './lib/api.js';
+import { ThemeButton } from './lib/theme.jsx';
 import { Avatar, Form } from './lib/ui.jsx';
 
-const Gate = ({ children }) => (<div className="gate"><div className="gate-card"><div className="gate-brand"><img src="./icon.svg" alt="" width="44" height="44" /><span>Service Gateway<small>Roblox group personnel system</small></span></div>{children}</div>
+const Gate = ({ children }) => (<div className="gate"><ThemeButton className="gate-theme" /><div className="gate-card"><div className="gate-brand"><img src="./icon.svg" alt="" width="44" height="44" /><span>Service Gateway<small>Roblox group personnel system</small></span></div>{children}</div>
   <p className="gate-note">A fan-made Roblox community site. Not a government website and not affiliated with the Ministry of Defence, the British Armed Forces or Roblox. Never enter real service details here.</p></div>);
 const email = { name: 'email', label: 'Email', type: 'email', required: true, autoComplete: 'email' };
 
