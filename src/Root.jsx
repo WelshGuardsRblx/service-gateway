@@ -6,6 +6,7 @@ import { App, Avatar, Form, Modal, Page, Panel, useApp } from './lib/ui.jsx';
 import { forgetBadges } from './lib/badges.jsx';
 import { ThemeButton, setTheme, useThemeChoice } from './lib/theme.jsx';
 import { AREAS, visible } from './modules/index.js';
+import { Folder } from './modules/Home.jsx';
 import { Onboarding, SignIn } from './Access.jsx';
 
 export default function Root() {
@@ -53,7 +54,7 @@ function Shell() {
     </aside>
     <main id="main" tabIndex={-1}><div className="content"><Routes>
       {mine.flatMap((m) => [m, ...(m.extra || [])].map((r) => <Route key={r.path} path={r.path} element={<r.page />} />))}
-      <Route path="/account" element={<Account />} /><Route path="*" element={<Navigate to="/" replace />} />
+      <Route path="/apps/:key" element={<Folder />} /><Route path="/account" element={<Account />} /><Route path="*" element={<Navigate to="/" replace />} />
     </Routes></div><footer>{me.settings.group_name}. A fan-made Roblox group, not affiliated with or endorsed by the Ministry of Defence, the British Armed Forces or Roblox.</footer></main>
   </div>);
 }
